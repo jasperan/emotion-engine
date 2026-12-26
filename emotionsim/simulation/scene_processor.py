@@ -79,7 +79,7 @@ class SceneProcessor:
                 })
 
                 # Update world state after each turn so next agent sees latest position
-                rt._update_agents_in_world_state()
+                rt._update_agent_in_world_state(agent_id)
 
             # Emit scene_completed event
             rt.on_event("scene_completed", {

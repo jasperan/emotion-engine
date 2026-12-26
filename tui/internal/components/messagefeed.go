@@ -40,6 +40,33 @@ type MessageFeedData struct {
 	Width     int
 }
 
+// feedLineCount returns the number of lines s contributes when joined with
+// "\n". The feed styles set no width, so a styled string has exactly as many
+// lines as its text.
+func feedLineCount(s string) int {
+	return strings.Count(s, "\n") + 1
+}
+
+// feedContent is the truncated body text of an entry.
+func feedContent(e FeedEntry, contentWidth int) string {
+	maxContentLen := contentWidth * 3 // allow ~3 lines
+	if len(e.Content) > maxContentLen {
+		return e.Content[:maxContentLen] + "..."
+	}
+	return e.Content
+}
+
+func feedStyle(messageType string) lipgloss.Style {
+	switch messageType {
+	case "error":
+		return theme.ErrorText
+	case "system":
+		return theme.MutedText
+	default:
+		return theme.TokenText
+	}
+}
+
 // RenderMessageFeed renders a scrollable conversation feed grouped by location.
 func RenderMessageFeed(d MessageFeedData) string {
 	if len(d.Entries) == 0 {
@@ -78,63 +105,81 @@ func RenderMessageFeed(d MessageFeedData) string {
 		contentWidth = 1
 	}
 
-	var rendered []string
+	// Pass 1: measure. Only the visible window is styled/rendered below;
+	// measuring is just newline counting, so a 500-entry feed costs O(entries)
+	// cheap string work instead of 500 lipgloss renders per frame.
+	firstLines := make([]int, len(entries))
+	lineCounts := make([]int, len(entries))
+	locationsChanged := make([]bool, len(entries))
+	totalLines := 0
 	currentLocation := ""
+	for i, entry := range entries {
+		firstLines[i] = totalLines
+		changed := entry.Location != currentLocation
+		locationsChanged[i] = changed
+		currentLocation = entry.Location
 
-	for _, entry := range entries {
-		// Location header when location changes
-		if entry.Location != currentLocation {
-			currentLocation = entry.Location
-			locHeader := theme.Subtitle.Render(fmt.Sprintf("── %s ──", currentLocation))
-			rendered = append(rendered, "", locHeader)
+		lines := 1 + strings.Count(entry.AgentName, "\n")
+		lines += feedLineCount(feedContent(entry, contentWidth))
+		if changed {
+			lines += 2 + strings.Count(entry.Location, "\n")
 		}
-
-		// Agent name + step
-		header := fmt.Sprintf("%s %s",
-			theme.AgentName.Render(entry.AgentName),
-			theme.MutedText.Render(fmt.Sprintf("[step %d]", entry.Step)),
-		)
-
-		// Truncate long messages
-		content := entry.Content
-		maxContentLen := contentWidth * 3 // allow ~3 lines
-		if len(content) > maxContentLen {
-			content = content[:maxContentLen] + "..."
-		}
-
-		// Style based on message type
-		var msgStyle lipgloss.Style
-		switch entry.MessageType {
-		case "error":
-			msgStyle = theme.ErrorText
-		case "system":
-			msgStyle = theme.MutedText
-		default:
-			msgStyle = theme.TokenText
-		}
-
-		rendered = append(rendered, header, msgStyle.Render(content))
+		lineCounts[i] = lines
+		totalLines += lines
 	}
 
-	// Apply scroll
-	allLines := strings.Split(strings.Join(rendered, "\n"), "\n")
-
+	// Clamp the scroll window against the full feed.
 	start := d.ScrollPos
 	if start < 0 {
 		start = 0
 	}
-	if start >= len(allLines) {
-		start = len(allLines) - 1
+	if start >= totalLines {
+		start = totalLines - 1
 	}
-	if start < 0 {
-		start = 0
-	}
-
 	end := start + d.Height
-	if end > len(allLines) {
-		end = len(allLines)
+	if end > totalLines {
+		end = totalLines
+	}
+	if end <= start {
+		return ""
 	}
 
-	visible := allLines[start:end]
-	return strings.Join(visible, "\n")
+	// Pass 2: render only entries overlapping [start, end).
+	var rendered []string
+	windowStart := -1
+	for i, entry := range entries {
+		entryStart := firstLines[i]
+		entryEnd := entryStart + lineCounts[i]
+		if entryEnd <= start || entryStart >= end {
+			continue
+		}
+		if windowStart < 0 {
+			windowStart = entryStart
+		}
+		if locationsChanged[i] {
+			rendered = append(rendered, "", theme.Subtitle.Render(fmt.Sprintf("── %s ──", entry.Location)))
+		}
+		rendered = append(rendered, fmt.Sprintf("%s %s",
+			theme.AgentName.Render(entry.AgentName),
+			theme.MutedText.Render(fmt.Sprintf("[step %d]", entry.Step)),
+		))
+		rendered = append(rendered, feedStyle(entry.MessageType).Render(feedContent(entry, contentWidth)))
+	}
+
+	allLines := strings.Split(strings.Join(rendered, "\n"), "\n")
+	localStart := start - windowStart
+	localEnd := end - windowStart
+	if localStart < 0 {
+		localStart = 0
+	}
+	if localEnd > len(allLines) {
+		localEnd = len(allLines)
+	}
+	if localStart > len(allLines) {
+		localStart = len(allLines)
+	}
+	if localEnd < localStart {
+		localEnd = localStart
+	}
+	return strings.Join(allLines[localStart:localEnd], "\n")
 }

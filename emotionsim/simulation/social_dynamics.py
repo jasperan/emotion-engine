@@ -53,6 +53,12 @@ class SocialDynamicsEngine:
         """
         self._step_shifts.clear()
 
+        # One broadcast fans out to every listener, so the same message
+        # content is re-analyzed once per interaction. Extract topics and
+        # stance once per distinct content instead.
+        topic_cache: dict[str, list[str]] = {}
+        stance_cache: dict[str, float | None] = {}
+
         # 1. Process opinion shifts for each interaction
         for interaction in interactions:
             if len(interaction) >= 4:
@@ -75,7 +81,13 @@ class SocialDynamicsEngine:
 
             # Topic-aware: ground topics in the actual message content.
             # Falls back to pre-seeded vectors when no topic matches.
-            extracted = extract_topics(content) if content.strip() else []
+            if content.strip():
+                extracted = topic_cache.get(content)
+                if extracted is None:
+                    extracted = extract_topics(content)
+                    topic_cache[content] = extracted
+            else:
+                extracted = []
             topics: list[str] | None = extracted if extracted else None
 
             if topics:
@@ -84,7 +96,9 @@ class SocialDynamicsEngine:
                 # even without pre-seeded vectors.
                 for topic in topics:
                     if topic not in getattr(speaker_persona, "opinion_vectors", {}):
-                        stance = estimate_stance(content)
+                        if content not in stance_cache:
+                            stance_cache[content] = estimate_stance(content)
+                        stance = stance_cache[content]
                         speaker_persona.opinion_vectors[topic] = stance if stance is not None else 0.0
                     if topic not in getattr(listener_persona, "opinion_vectors", {}):
                         listener_persona.opinion_vectors[topic] = 0.0

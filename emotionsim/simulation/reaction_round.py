@@ -114,4 +114,4 @@ class ReactionRound:
                     "timestamp": datetime.now(timezone.utc).strftime("%H:%M:%S")
                 })
 
-            rt._update_agents_in_world_state()
+            rt._update_agent_in_world_state(agent_id)

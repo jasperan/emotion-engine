@@ -1,17 +1,9 @@
 <script lang="ts">
 	import type { WebSocketEvent } from '$lib/stores/websocket';
 	import { afterUpdate } from 'svelte';
+	import { applyNewEvents, createTokenStreamState, type AgentStream } from '$lib/tokenStream';
 
 	export let events: WebSocketEvent[] = [];
-
-	interface AgentStream {
-		name: string;
-		tokens: string;
-		active: boolean;
-		latencyMs: number | null;
-		step: number;
-		lastUpdate: number;
-	}
 
 	let streams: Record<string, AgentStream> = {};
 	let container: HTMLDivElement;
@@ -24,58 +16,16 @@
 
 	$: tokensPerSec = startTime > 0 ? (totalTokens / ((Date.now() - startTime) / 1000)).toFixed(1) : '0.0';
 
-	// Process token_stream and token_done events
-	$: {
-		for (const ev of events) {
-			if (ev.event === 'token_stream') {
-				const { agent_id, agent_name, tokens, step } = ev.data as {
-					agent_id: string;
-					agent_name: string;
-					tokens: string;
-					step: number;
-				};
-				if (!streams[agent_id]) {
-					streams[agent_id] = {
-						name: agent_name,
-						tokens: '',
-						active: true,
-						latencyMs: null,
-						step,
-						lastUpdate: Date.now(),
-					};
-				}
-				const s = streams[agent_id];
-				s.tokens += tokens;
-				s.active = true;
-				s.step = step;
-				s.lastUpdate = Date.now();
+	// Each store event object is folded into the stream state exactly once.
+	// The store rebuilds the `events` array on every message, so re-scanning
+	// it would re-append every token chunk on every update.
+	const state = createTokenStreamState();
+	const seen = new WeakSet<WebSocketEvent>();
 
-				// Track throughput
-				totalTokens += tokens.length;
-				if (startTime === 0) startTime = Date.now();
-
-				streams = streams; // trigger reactivity
-			} else if (ev.event === 'token_done') {
-				const { agent_id, agent_name, latency_ms } = ev.data as {
-					agent_id: string;
-					agent_name: string;
-					latency_ms: number;
-				};
-				if (streams[agent_id]) {
-					streams[agent_id].active = false;
-					streams[agent_id].latencyMs = latency_ms;
-				}
-				streams = streams;
-			} else if (ev.event === 'step_completed') {
-				// Clear completed streams at step boundary
-				for (const id of Object.keys(streams)) {
-					if (!streams[id].active) {
-						delete streams[id];
-					}
-				}
-				streams = streams;
-			}
-		}
+	$: if (applyNewEvents(state, events, seen)) {
+		streams = { ...state.streams };
+		totalTokens = state.totalTokens;
+		startTime = state.startTime;
 	}
 
 	$: activeStreams = Object.entries(streams).filter(([, s]) => s.active);

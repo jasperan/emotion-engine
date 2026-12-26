@@ -11,8 +11,14 @@ import json
 import logging
 import re
 import time
+from collections import OrderedDict
 from pathlib import Path
-from typing import Optional
+from typing import IO, Optional
+
+try:
+    import resource
+except ImportError:  # pragma: no cover - non-POSIX
+    resource = None  # type: ignore[assignment]
 
 logger = logging.getLogger(__name__)
 
@@ -31,10 +37,20 @@ def _sanitize_name(name: str) -> str:
 class TokenLogger:
     """Singleton JSONL token logger with per-agent files and statistics."""
 
+    #: Open log files kept around; the least recently written is closed past this.
+    MAX_OPEN_FILES = 1024
+
     def __init__(self) -> None:
         self._locks: dict[str, asyncio.Lock] = {}
         self._global_lock = asyncio.Lock()
         self._stats: dict[str, dict] = {}
+        self._files: OrderedDict[Path, IO[str]] = OrderedDict()
+        self._max_open_files = self.MAX_OPEN_FILES
+        if resource is not None:
+            soft, _ = resource.getrlimit(resource.RLIMIT_NOFILE)
+            if soft > 0 and soft != resource.RLIM_INFINITY:
+                # Leave headroom for sockets, DB connections and everything else.
+                self._max_open_files = max(16, min(self.MAX_OPEN_FILES, soft - 64))
         self._log_dir = LOG_DIR
         self._init_log_dir()
 
@@ -44,12 +60,44 @@ class TokenLogger:
 
     def _init_log_dir(self) -> None:
         """Create the log directory and remove stale agent log files."""
+        self._close_files()
         self._log_dir.mkdir(parents=True, exist_ok=True)
         for old_file in self._log_dir.glob("agent_*.jsonl"):
             try:
                 old_file.unlink()
             except OSError:
                 logger.warning("Failed to remove old log file: %s", old_file)
+
+    def _close_files(self) -> None:
+        """Close every cached file handle."""
+        while self._files:
+            _, fh = self._files.popitem(last=False)
+            try:
+                fh.close()
+            except OSError:
+                pass
+
+    def _file_for(self, path: Path) -> IO[str]:
+        """Return the cached append handle for *path*, opening it if needed.
+
+        Handles stay open across tokens (one open per agent instead of one
+        open+close per streamed token) and are flushed after every record so
+        ``emotionsim.tui.admin_viewer`` tails them in real time. The cache is
+        bounded so a run with many agents cannot exhaust file descriptors.
+        """
+        fh = self._files.get(path)
+        if fh is not None:
+            self._files.move_to_end(path)
+            return fh
+        if len(self._files) >= self._max_open_files:
+            _, old = self._files.popitem(last=False)
+            try:
+                old.close()
+            except OSError:
+                pass
+        fh = path.open("a", encoding="utf-8")
+        self._files[path] = fh
+        return fh
 
     def _log_path(self, agent_name: str) -> Path:
         return self._log_dir / f"agent_{_sanitize_name(agent_name)}.jsonl"
@@ -65,13 +113,22 @@ class TokenLogger:
     # ------------------------------------------------------------------
 
     async def _write(self, agent_id: str, agent_name: str, record: dict) -> None:
-        lock = await self._get_lock(agent_id)
+        path = self._log_path(agent_name)
+        lock = await self._get_lock(str(path))
+        line = json.dumps(record, ensure_ascii=False) + "\n"
         async with lock:
-            path = self._log_path(agent_name)
             try:
-                with path.open("a", encoding="utf-8") as fh:
-                    fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+                fh = self._file_for(path)
+                fh.write(line)
+                fh.flush()
             except OSError:
+                # Drop a handle that went bad (directory removed, disk full).
+                bad = self._files.pop(path, None)
+                if bad is not None:
+                    try:
+                        bad.close()
+                    except OSError:
+                        pass
                 logger.exception("Failed to write token log for agent %s", agent_name)
 
     # ------------------------------------------------------------------
@@ -157,6 +214,10 @@ class TokenLogger:
         self._stats.clear()
         self._locks.clear()
         self._init_log_dir()
+
+    def close(self) -> None:
+        """Close every open log file handle."""
+        self._close_files()
 
 
 async def get_token_logger() -> "TokenLogger":

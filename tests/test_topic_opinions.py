@@ -192,3 +192,35 @@ async def test_engine_social_dynamics_builds_interactions_from_real_messages(db_
     assert result.get("opinion_shifts", 0) >= 1
     # Bo's stance moved toward Ada (process_interaction mutates personas)
     assert agent_b.persona.opinion_vectors["evacuation"] > -0.6
+
+
+def test_broadcast_content_is_analyzed_once_per_distinct_message(monkeypatch):
+    """A broadcast fans out to every listener; the content is parsed once."""
+    import emotionsim.simulation.social_dynamics as sd
+
+    calls = {"extract": 0, "stance": 0}
+    real_extract = sd.extract_topics
+    real_stance = sd.estimate_stance
+
+    def counting_extract(text, *a, **kw):
+        calls["extract"] += 1
+        return real_extract(text, *a, **kw)
+
+    def counting_stance(text, *a, **kw):
+        calls["stance"] += 1
+        return real_stance(text, *a, **kw)
+
+    monkeypatch.setattr(sd, "extract_topics", counting_extract)
+    monkeypatch.setattr(sd, "estimate_stance", counting_stance)
+
+    agents = {f"a{i}": _persona(name=f"Agent {i}") for i in range(10)}
+    for p in agents.values():
+        p.opinion_vectors = {}
+    content = "We should evacuate to the shelter and help each other."
+    interactions = [("a0", aid, 5, content) for aid in agents if aid != "a0"]
+
+    engine = SocialDynamicsEngine()
+    engine.process_step(step=1, agents=agents, interactions=interactions)
+
+    assert calls["extract"] == 1
+    assert calls["stance"] == 1

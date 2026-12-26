@@ -116,6 +116,7 @@ class TestSceneContext:
             current_step=1,
             on_event=lambda kind, data: None,
             _update_agents_in_world_state=lambda: None,
+            _update_agent_in_world_state=lambda agent_id: None,
             _tick_single_agent=tick,
         )
 

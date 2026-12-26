@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 from enum import Enum
 
-from sqlalchemy import String, Integer, DateTime, ForeignKey, Enum as SQLEnum
+from sqlalchemy import String, Integer, DateTime, ForeignKey, Enum as SQLEnum, Index
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from emotionsim.core.database import Base, OracleJSON
@@ -73,6 +73,12 @@ class Run(Base):
     )
     started_at: Mapped[datetime] = mapped_column(DateTime, nullable=True)
     completed_at: Mapped[datetime] = mapped_column(DateTime, nullable=True)
+
+    __table_args__ = (
+        Index("ix_runs_created_at", "created_at"),
+        Index("ix_runs_scenario_id", "scenario_id"),
+        Index("ix_runs_tenant_id", "tenant_id"),
+    )
 
     # Relationships
     scenario: Mapped["Scenario"] = relationship(

@@ -257,8 +257,10 @@ class SimulationManager:
             return
 
         try:
-            from emotionsim.datalake.logger import DatalakeLogger
             from emotionsim.datalake.config import DatabaseConfig
+            from emotionsim.datalake.logger import DatalakeLogger
+            from emotionsim.datalake.store import SimulationStore
+            from emotionsim.datalake.worker import DatalakeWorker
 
             config = DatabaseConfig(
                 host=settings.oracle_db_host,
@@ -273,22 +275,22 @@ class SimulationManager:
             if engine:
                 model = settings.ollama_default_model
 
-            dl_logger = DatalakeLogger(
-                run_id=run_id,
-                scenario_name=scenario_name,
-                model=model,
-                fallback_model=settings.ollama_fallback_model,
-                seed=seed,
-                run_config=run_config,
-                store=None,  # Will use default config from DatabaseConfig
-            )
-            # Override store with our config
-            from emotionsim.datalake.store import SimulationStore
-            dl_logger.store = SimulationStore(config)
+            def _build_logger() -> DatalakeLogger:
+                # Constructed on the worker thread: the Oracle round trips for
+                # create_run must never run on the simulation event loop.
+                return DatalakeLogger(
+                    run_id=run_id,
+                    scenario_name=scenario_name,
+                    model=model,
+                    fallback_model=settings.ollama_fallback_model,
+                    seed=seed,
+                    run_config=run_config,
+                    store=SimulationStore(config),
+                )
 
-            # Subscribe datalake logger to run events
-            self.subscribe(run_id, dl_logger.on_event)
-            self._datalake_loggers[run_id] = dl_logger
+            worker = DatalakeWorker(_build_logger)
+            self.subscribe(run_id, worker.submit)
+            self._datalake_loggers[run_id] = worker
             logger.info("Datalake logger attached to run %s", run_id)
         except Exception as e:
             logger.warning("Failed to attach datalake logger: %s", e)
@@ -316,10 +318,10 @@ class SimulationManager:
         if task and not task.done():
             task.cancel()
 
-        # Close datalake logger
-        dl_logger = self._datalake_loggers.pop(run_id, None)
-        if dl_logger:
+        # Close datalake logger (drains queued events on its worker thread)
+        dl_worker = self._datalake_loggers.pop(run_id, None)
+        if dl_worker:
             try:
-                dl_logger.close()
+                dl_worker.close()
             except Exception:
                 pass

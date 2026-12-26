@@ -807,14 +807,33 @@ class SimulationEngine:
         """Update world state with current agent information"""
         agents_state = {}
         for agent_id, agent in self.agents.items():
-            location = self._agent_locations.get(agent_id, agent.dynamic_state.get("location", "unknown"))
-            agents_state[agent_id] = {
-                "name": agent.name,
-                "role": agent.role,
-                "location": location,
-                **agent.dynamic_state,
-            }
+            agents_state[agent_id] = self._agent_world_state(agent_id, agent)
         self.world_state["agents"] = agents_state
+
+    def _agent_world_state(self, agent_id: str, agent: Any) -> dict[str, Any]:
+        location = self._agent_locations.get(agent_id, agent.dynamic_state.get("location", "unknown"))
+        return {
+            "name": agent.name,
+            "role": agent.role,
+            "location": location,
+            **agent.dynamic_state,
+        }
+
+    def _update_agent_in_world_state(self, agent_id: str) -> None:
+        """Refresh one agent's entry instead of rebuilding the whole map.
+
+        Called after each agent tick; rebuilding all N entries per tick made
+        world-state maintenance O(N^2) per step.
+        """
+        if "agents" not in self.world_state:
+            # Map not built yet (or dropped by a reset): build it fully once.
+            self._update_agents_in_world_state()
+            return
+        agent = self.agents.get(agent_id)
+        if agent is None:
+            self.world_state["agents"].pop(agent_id, None)
+            return
+        self.world_state["agents"][agent_id] = self._agent_world_state(agent_id, agent)
 
     def _trust_between(self, observer_id: str, subject_id: str, default: int = 5) -> int:
         """Trust the ``observer`` agent holds toward the ``subject`` agent.
@@ -1324,7 +1343,7 @@ class SimulationEngine:
                 })
                 await asyncio.sleep(0)
 
-            self._update_agents_in_world_state()
+            self._update_agent_in_world_state(agent_id)
 
         # Build agent_plans and agent_trust for plan visibility
         agent_plans = {}
@@ -1705,7 +1724,7 @@ class SimulationEngine:
                 )
             agent._pending_trust_changes.clear()
 
-        self._update_agents_in_world_state()
+        self._update_agent_in_world_state(agent_id)
 
     async def _tick_background(
         self,
@@ -1779,7 +1798,7 @@ class SimulationEngine:
         })
 
         agent.last_reasoning = response.reasoning
-        self._update_agents_in_world_state()
+        self._update_agent_in_world_state(agent_id)
 
     # ── Governance gates (Step 6) ─────────────────────────────────────────
 
@@ -2560,7 +2579,7 @@ class SimulationEngine:
         self.conversation_manager.update_agent_location(agent_id, target_location)
 
         # Update world state
-        self._update_agents_in_world_state()
+        self._update_agent_in_world_state(agent_id)
 
         agent = self.agents.get(agent_id)
         agent_name = agent.name if agent else agent_id
@@ -2603,8 +2622,10 @@ class SimulationEngine:
             for loc in params["affected_locations"]:
                 self.world_state.setdefault("locations", {}).setdefault(loc, {})["hazard_affected"] = True
 
-        # Apply location-based health effects
+        # Apply location-based health effects (mutates every human agent, so
+        # refresh the whole world-state map rather than one entry).
         self._apply_location_health_effects()
+        self._update_agents_in_world_state()
 
     def _apply_agent_effect(self, target_agent_id: str | None, params: dict[str, Any]) -> None:
         """Apply direct health/stress effects to a specific agent"""

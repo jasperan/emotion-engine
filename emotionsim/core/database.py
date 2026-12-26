@@ -121,3 +121,17 @@ async def init_db() -> None:
     """Initialize database tables in Oracle"""
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(_ensure_indexes)
+
+
+def _ensure_indexes(sync_conn) -> None:
+    """Create indexes missing from tables that already existed.
+
+    ``create_all`` only issues CREATE TABLE for tables that do not exist, so
+    on a database created before an index was declared the index is never
+    added. ``Index.create(checkfirst=True)`` issues the missing CREATE INDEX
+    (and skips indexes that are already there).
+    """
+    for table in Base.metadata.sorted_tables:
+        for index in table.indexes:
+            index.create(sync_conn, checkfirst=True)

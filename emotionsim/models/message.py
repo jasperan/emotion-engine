@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 from enum import Enum
 
-from sqlalchemy import String, Integer, Text, DateTime, ForeignKey, Enum as SQLEnum
+from sqlalchemy import String, Integer, Text, DateTime, ForeignKey, Enum as SQLEnum, Index
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from emotionsim.core.database import Base, OracleJSON
@@ -59,6 +59,11 @@ class Message(Base):
     timestamp: Mapped[datetime] = mapped_column(
         DateTime,
         default=lambda: datetime.now(timezone.utc)
+    )
+
+    __table_args__ = (
+        Index("ix_messages_run_step", "run_id", "step_index"),
+        Index("ix_messages_run_agent", "run_id", "from_agent_id"),
     )
 
     # Relationships

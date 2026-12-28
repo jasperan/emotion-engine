@@ -131,6 +131,15 @@ class LLMRouter:
         """Reset cached clients (useful for testing)"""
         cls._clients.clear()
 
+    @classmethod
+    async def close(cls) -> None:
+        """Close the connections of every cached client and forget them."""
+        clients = list(cls._clients.values())
+        cls._clients.clear()
+        for client in clients:
+            if hasattr(client, "close"):
+                await client.close()
+
     @staticmethod
     async def generate_with_fallback(
         messages: list[LLMMessage],

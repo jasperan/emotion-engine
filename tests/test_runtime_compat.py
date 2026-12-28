@@ -326,3 +326,24 @@ class TestOllamaGPUProbe:
 
         with patch("httpx.Client", return_value=_Client()):
             assert runtime.probe_ollama_gpu("http://x", timeout=0.2) is True
+
+
+def test_the_configured_model_beats_an_arbitrary_sibling(monkeypatch):
+    """A role that asks for qwen3.5:27b must not load whatever qwen3.5 is listed first."""
+    import httpx
+
+    from emotionsim.llm.ollama import clear_tag_cache, resolve_ollama_tag
+
+    class Client:
+        def __init__(self, **kwargs): ...
+        def __enter__(self): return self
+        def __exit__(self, *exc): ...
+        def get(self, url):
+            return httpx.Response(200, json={"models": [{"name": "qwen3.5:2b"}, {"name": "mine:latest"}]})
+
+    monkeypatch.setattr(httpx, "Client", Client)
+    clear_tag_cache()
+    assert resolve_ollama_tag("http://x", "qwen3.5:27b", default="mine") == "mine"
+    clear_tag_cache()
+    assert resolve_ollama_tag("http://x", "qwen3.5:27b", default="absent") == "qwen3.5:2b"
+    clear_tag_cache()

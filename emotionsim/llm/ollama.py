@@ -114,10 +114,10 @@ def resolve_ollama_tag(
     - Code defaults reference tags that may not exist on the machine
       (``qwen3.5:27b`` → any available ``qwen3.5:*``).
 
-    Resolution order: exact tag → bare-name family match → same-family tag
-    (wrong-version case) → *default* when the server has it (the model the
-    user configured beats a name baked into a scenario) → the name as-is
-    (let Ollama 404 rather than guess). Results are cached per
+    Resolution order: exact tag → bare-name family match → *default* when
+    the server has it (the model the user configured beats a name baked into
+    a scenario or agent) → same-family tag (wrong-version case) → the name
+    as-is (let Ollama 404 rather than guess). Results are cached per
     (server, model) with a short TTL.
     """
     import time
@@ -151,6 +151,11 @@ def resolve_ollama_tag(
                 _TAG_CACHE[key] = tag
                 _TAG_CACHE_TS[key] = now
                 return tag
+        if default and (default in tags or f"{default}:latest" in tags):
+            logger.info("Ollama tag resolve: %s not on server → configured %s", model, default)
+            _TAG_CACHE[key] = default
+            _TAG_CACHE_TS[key] = now
+            return default
         for tag in tags:
             if tag.startswith(family + ":"):
                 logger.info(
@@ -161,11 +166,6 @@ def resolve_ollama_tag(
                 _TAG_CACHE[key] = tag
                 _TAG_CACHE_TS[key] = now
                 return tag
-        if default and (default in tags or f"{default}:latest" in tags):
-            logger.info("Ollama tag resolve: %s not on server → configured %s", model, default)
-            _TAG_CACHE[key] = default
-            _TAG_CACHE_TS[key] = now
-            return default
     except Exception:
         pass
 

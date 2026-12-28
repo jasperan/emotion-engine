@@ -5,8 +5,9 @@ import json
 import random
 import signal
 import sys
+from collections.abc import Coroutine
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 import click
 import httpx
@@ -23,12 +24,27 @@ from emotionsim.lab.recording import RecordingError
 from emotionsim.tui.renderer import PiStyleLogger
 from emotionsim.tui.theme import PI_THEME
 
+T = TypeVar("T")
+
 console = Console(theme=PI_THEME, highlight=False)
 #: For stories: long lines are hard to read on a wide terminal.
 story = Console(theme=PI_THEME, highlight=False, width=min(console.width, 110))
 
 #: The recorded run that ships with the package (see docs/recordings.md for how it was made).
 DEMO_RECORDING = Path(__file__).parent / "lab" / "recordings" / "rising_flood.json"
+
+
+def run_async(work: Coroutine[Any, Any, T]) -> T:
+    """Run one command's async work, then close the model connections it opened."""
+    async def main() -> T:
+        try:
+            return await work
+        finally:
+            from emotionsim.llm.router import LLMRouter
+
+            await LLMRouter.close()
+
+    return asyncio.run(main())
 
 
 class Failure(click.ClickException):
@@ -307,7 +323,7 @@ def replay(run: str, html: Path | None, as_json: Path | None, pace: float) -> No
             async with database() as db:
                 return await recording.from_database(db, run)
 
-        data = asyncio.run(stored())
+        data = run_async(stored())
         if data is None:
             raise Failure(f"No run or recording called '{run}'. `emotionsim best` lists finished runs.")
     if not data["steps"]:
@@ -354,7 +370,7 @@ def whatif(scenario: str, without: str | None, assignment: str | None, steps: in
     """
     if (without is None) == (assignment is None):
         raise click.UsageError("Change exactly one thing: use --without NAME or --set NAME.TRAIT=VALUE.")
-    asyncio.run(_whatif(scenario, without, assignment, steps, range(seed, seed + seeds), out))
+    run_async(_whatif(scenario, without, assignment, steps, range(seed, seed + seeds), out))
 
 
 async def _whatif(name: str, without: str | None, assignment: str | None, steps: int, seeds: range, out: Path) -> None:
@@ -431,7 +447,7 @@ def run(scenario: str | None, max_steps: int | None, seed: int | None, tick_dela
         async with database() as db:
             await run_scenario(db, await find_scenario(db, scenario), seed, max_steps, tick_delay, simple, verbose)
 
-    asyncio.run(go())
+    run_async(go())
 
 
 @cli.command()
@@ -460,7 +476,7 @@ def eval(scenarios: str | None, seeds: int, max_steps: int, repeat: int,
         if unknown:
             raise Failure(f"Unknown scenario: {', '.join(unknown)}. Choose from: {', '.join(known)}")
     variants = [v.strip() for v in prompt_variants.split(",")] if prompt_variants else None
-    result = asyncio.run(harness.run_eval(
+    result = run_async(harness.run_eval(
         scenario_names=names, seeds=seeds, max_steps=max_steps, repeat=repeat, prompt_variants=variants,
     ))
 
@@ -487,7 +503,7 @@ def eval(scenarios: str | None, seeds: int, max_steps: int, repeat: int,
 @click.option("--simple", is_flag=True, help="Print raw events")
 def monitor(url: str, run_id: str, simple: bool) -> None:
     """Watch a run that is going on in the server."""
-    asyncio.run(_monitor(url.rstrip("/"), run_id, simple))
+    run_async(_monitor(url.rstrip("/"), run_id, simple))
 
 
 async def _monitor(ws_base: str, run_id: str, simple: bool) -> None:
@@ -538,7 +554,7 @@ async def _monitor(ws_base: str, run_id: str, simple: bool) -> None:
 @click.option("--create-builtin", is_flag=True, help="Save the built-in scenarios to the database")
 def scenarios(create_builtin: bool) -> None:
     """List the scenarios you can run."""
-    asyncio.run(_list_scenarios(create_builtin))
+    run_async(_list_scenarios(create_builtin))
 
 
 async def _list_scenarios(create_builtin: bool) -> None:
@@ -585,7 +601,7 @@ def interactive() -> None:
             )
             await run_scenario(db, scenario, int(seed_text) if seed_text else None, steps, None, simple=False)
 
-    asyncio.run(go())
+    run_async(go())
 
 
 @cli.command()
@@ -780,7 +796,7 @@ def dev(no_frontend: bool, port: int, reload: bool):
 @click.option("--limit", "-n", default=10, show_default=True, help="Number of runs to show")
 def best(limit: int) -> None:
     """Finished runs, ranked by average health minus average stress."""
-    asyncio.run(_best(limit))
+    run_async(_best(limit))
 
 
 async def _best(limit: int) -> None:
@@ -831,7 +847,7 @@ def auto(count: int | None, scenario: str | None, max_steps: int | None) -> None
             done += 1
 
     try:
-        asyncio.run(go())
+        run_async(go())
     except KeyboardInterrupt:
         console.print("\n[dim]Stopped.[/dim]")
 

@@ -58,7 +58,9 @@ async def lifespan(app: FastAPI):
     yield
     # Shutdown
     print(f"Shutting down {settings.app_name}...")
-    # Shutdown (cleanup if needed)
+    from emotionsim.llm.router import LLMRouter
+
+    await LLMRouter.close()
 
 
 app = FastAPI(

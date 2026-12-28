@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}}</title>
+<style>
+:root {
+  --ground: #1b1a18; --raised: #24221f; --line: #3b3833; --quiet: #a69f94; --text: #ece6da;
+  --person: #dfae87; --danger: #e07a5f; --safe: #8fb39a;
+}
+* { box-sizing: border-box; }
+html { color-scheme: dark; }
+body { margin: 0; background: var(--ground); color: var(--text); font: 16px/1.5 ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 1240px; margin: 0 auto; padding: 24px 20px 40px; }
+header { display: flex; flex-wrap: wrap; gap: 4px 20px; align-items: baseline; margin-bottom: 16px; }
+h1 { font-size: 24px; line-height: 1.2; margin: 0; font-weight: 650; letter-spacing: -.01em; }
+h2 { font-size: 16px; margin: 0 0 8px; font-weight: 650; }
+.about { color: var(--quiet); }
+.stage { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(320px, 1fr); gap: 24px; align-items: start; }
+.log:focus-visible { outline: 2px solid var(--line); outline-offset: 6px; }
+@media (min-width: 861px) {
+  .stage { grid-template-rows: auto 1fr; }
+  .log { grid-column: 2; grid-row: 1 / 3; max-height: calc(100vh - 150px); min-height: 520px; overflow-y: auto; padding-right: 14px; }
+  .end { grid-column: 1; }
+}
+svg { display: block; width: 100%; height: auto; background: var(--raised); border-radius: 10px; }
+.road { stroke: var(--line); stroke-width: 6; stroke-linecap: round; }
+.place { fill: var(--ground); stroke: var(--safe); stroke-width: 2; transition: stroke .4s, fill .4s; }
+.place.danger { stroke: var(--danger); fill: #33211c; }
+.place-name { fill: var(--text); font-size: 17px; text-anchor: middle; }
+.person { transition: transform .8s cubic-bezier(.4,0,.2,1); cursor: pointer; }
+.person circle { fill: var(--person); stroke: var(--ground); stroke-width: 2; }
+.person text { fill: #241a12; font-size: 13px; font-weight: 700; text-anchor: middle; dominant-baseline: central; }
+.person.hurt circle { stroke: var(--danger); stroke-width: 4; }
+.person.down circle { fill: #7d776d; }
+.person.on circle { stroke: var(--text); stroke-width: 4; }
+.person:focus-visible { outline: none; }
+.person:focus-visible circle { stroke: #fff; stroke-width: 5; }
+.controls { display: flex; gap: 12px; align-items: center; margin: 12px 0; }
+button { font: inherit; color: var(--text); background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 7px 14px; cursor: pointer; }
+button:hover { border-color: var(--quiet); }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+#play { background: var(--person); color: #241a12; border-color: var(--person); min-width: 84px; font-weight: 650; }
+input[type=range] { flex: 1; min-width: 60px; accent-color: var(--person); }
+.now { min-width: 98px; text-align: right; color: var(--quiet); font-variant-numeric: tabular-nums; }
+.key { display: flex; flex-wrap: wrap; gap: 4px 18px; color: var(--quiet); font-size: 14px; }
+.key i { display: inline-block; width: 11px; height: 11px; border-radius: 3px; border: 2px solid var(--safe); margin-right: 7px; vertical-align: -1px; }
+.key i.d { border-color: var(--danger); } .key i.p { border-radius: 50%; border-color: var(--person); background: var(--person); } .key i.h { border-color: var(--danger); }
+.told { font-style: italic; color: var(--quiet); margin: 0 0 16px; }
+.turn { padding: 12px 0; border-top: 1px solid var(--line); }
+.turn p { margin: 2px 0 0; }
+.turn .who { color: var(--person); font-weight: 650; background: none; border: 0; padding: 0; text-align: left; }
+.turn .who:hover { text-decoration: underline; }
+.turn .at { color: var(--quiet); font-size: 14px; }
+.turn .said { font-size: 17px; }
+.turn .did { color: var(--quiet); }
+.turn .result { color: var(--safe); font-size: 14px; }
+.turn .result.risk { color: var(--danger); }
+.turn .thought { color: var(--quiet); font-size: 14px; }
+.sheet { border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin-bottom: 16px; }
+.sheet header { margin: 0 0 8px; justify-content: space-between; }
+.traits { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 18px; font-size: 14px; color: var(--quiet); margin: 0; }
+.traits div { display: flex; justify-content: space-between; } .traits dd { margin: 0; color: var(--text); font-variant-numeric: tabular-nums; }
+table { border-collapse: collapse; width: 100%; } td { padding: 5px 0; border-top: 1px solid var(--line); }
+td:last-child { text-align: right; font-weight: 650; font-variant-numeric: tabular-nums; }
+footer { color: var(--quiet); font-size: 14px; margin-top: 32px; border-top: 1px solid var(--line); padding-top: 14px; }
+code { font: 14px ui-monospace, "SF Mono", Menlo, monospace; color: var(--text); overflow-wrap: anywhere; }
+.warn { color: var(--danger); }
+@media (max-width: 860px) {
+  main { padding: 16px 14px 32px; }
+  .stage { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .board { position: sticky; top: 0; background: var(--ground); padding-bottom: 8px; z-index: 1; margin: 0 -14px; padding: 0 14px 8px; }
+  .key { display: none; }
+  .controls { margin: 8px 0 0; }
+}
+@media (prefers-reduced-motion: reduce) { .person, .place { transition: none; } }
+</style>
+</head>
+<body>
+<main>
+  <header><h1 id="title"></h1><span class="about" id="about"></span></header>
+  <div class="stage">
+    <section class="board" aria-label="Map">
+      <svg id="map" viewBox="0 0 720 460" role="group" aria-label="Map of the places and the people in them"></svg>
+      <div class="controls">
+        <button id="play" type="button">Play</button>
+        <input id="at" type="range" min="0" value="0" aria-label="Step">
+        <span class="now" id="now" aria-live="polite"></span>
+      </div>
+      <div class="key"><span><i class="d"></i>in danger</span><span><i></i>out of danger</span><span><i class="p"></i>a person, click for who they are</span><span><i class="p h"></i>badly hurt</span></div>
+    </section>
+    <section class="log" aria-label="What happened" tabindex="0">
+      <div id="sheet" class="sheet" hidden></div>
+      <div id="log"></div>
+    </section>
+    <section id="end" class="end" hidden><h2>How it ended</h2><table id="outcome"></table></section>
+  </div>
+  <footer id="foot"></footer>
+</main>
+<script id="recording" type="application/json">{{recording}}</script>
+<script>
+"use strict";
+const R = JSON.parse(document.getElementById("recording").textContent);
+const $ = id => document.getElementById(id);
+const label = s => (s || "").replaceAll("_", " ");
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const svg = (tag, attrs) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
+
+const last = R.steps.length;
+const start = Object.fromEntries(R.people.map(p => [p.name, { at: p.starts_at, health: p.health, stress: p.stress }]));
+const people = n => n ? R.steps[n - 1].people : start;
+const danger = n => new Set(n ? R.steps[n - 1].danger : R.places.filter(p => p.danger).map(p => p.name));
+const initials = name => { const w = name.replace(/"[^"]*"/g, "").replace(/^(Dr|Mr|Mrs|Ms|Capt|Sgt)\.?\s+/, "").split(/\s+/).filter(Boolean); return (w[0][0] + (w.length > 1 ? w.at(-1)[0] : "")).toUpperCase(); };
+
+/* map */
+const W = 720, H = 460, PADX = 92, PADT = 44, PADB = 70, PW = 148, PH = 62;
+const xy = Object.fromEntries(R.places.map(p => [p.name, [PADX + p.x * (W - 2 * PADX), PADT + PH / 2 - 10 + p.y * (H - PADT - PADB - PH / 2)]]));
+// The recording places points; boxes need elbow room, so push the ones that touch apart.
+for (let round = 0; round < 200; round++) {
+  let touching = false;
+  for (const a in xy) for (const b in xy) {
+    if (a >= b) continue;
+    const dx = xy[b][0] - xy[a][0], dy = xy[b][1] - xy[a][1];
+    const overX = PW + 16 - Math.abs(dx), overY = PH + 40 - Math.abs(dy);
+    if (overX <= 0 || overY <= 0) continue;
+    touching = true;
+    const axis = overX < overY ? 0 : 1, by = (axis ? overY : overX) / 2 * ((axis ? dy : dx) < 0 ? -1 : 1);
+    xy[a][axis] -= by; xy[b][axis] += by;
+    for (const p of [xy[a], xy[b]]) { p[0] = Math.max(PW / 2 + 8, Math.min(W - PW / 2 - 8, p[0])); p[1] = Math.max(PH / 2 + 10, Math.min(H - PH / 2 - 32, p[1])); }
+  }
+  if (!touching) break;
+}
+const map = $("map"), boxes = {}, dots = {};
+const drawn = new Set();
+for (const p of R.places) for (const q of p.nearby) {
+  const key = [p.name, q].sort().join("|");
+  if (!xy[q] || q === p.name || drawn.has(key)) continue;
+  drawn.add(key);
+  map.append(svg("line", { class: "road", x1: xy[p.name][0], y1: xy[p.name][1], x2: xy[q][0], y2: xy[q][1] }));
+}
+for (const p of R.places) {
+  const [x, y] = xy[p.name];
+  boxes[p.name] = svg("rect", { class: "place", x: x - PW / 2, y: y - PH / 2, width: PW, height: PH, rx: 10 });
+  const name = svg("text", { class: "place-name", x, y: y + PH / 2 + 19 });
+  name.textContent = label(p.name);
+  if (p.name.length > 18) name.style.fontSize = "13.5px";
+  const tip = svg("title", {}); tip.textContent = p.description; boxes[p.name].append(tip);
+  map.append(boxes[p.name], name);
+}
+for (const p of R.people) {
+  const g = svg("g", { class: "person", tabindex: 0, role: "button", "aria-label": p.name });
+  g.append(svg("circle", { r: 15 }));
+  const t = svg("text", {}); t.textContent = initials(p.name); g.append(t);
+  g.onclick = () => pick(p.name);
+  g.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(p.name); } };
+  dots[p.name] = g; map.append(g);
+}
+function put(states) {
+  const inside = {};
+  for (const name in states) (inside[states[name].at] ??= []).push(name);
+  for (const place in inside) {
+    const [x, y] = xy[place] || [W / 2, H - 20], who = inside[place];
+    const perRow = who.length > 8 ? 6 : 4, rows = Math.ceil(who.length / perRow);
+    const gapX = Math.min(33, (PW - 18) / perRow), gapY = Math.min(30, (PH - 4) / rows);
+    who.forEach((name, i) => {
+      const row = Math.floor(i / perRow), inRow = Math.min(perRow, who.length - row * perRow);
+      const dx = (i % perRow - (inRow - 1) / 2) * gapX, dy = (row - (rows - 1) / 2) * gapY;
+      dots[name].style.transform = `translate(${x + dx}px, ${y + dy}px) scale(${rows > 2 ? .7 : rows > 1 ? .9 : 1})`;
+    });
+  }
+}
+
+/* one step */
+let n = 0, picked = null, timer = null;
+function show(step) {
+  n = Math.max(0, Math.min(last, step));
+  const states = people(n), hot = danger(n);
+  put(states);
+  for (const name in boxes) boxes[name].classList.toggle("danger", hot.has(name));
+  for (const name in dots) {
+    const s = states[name];
+    dots[name].classList.toggle("hurt", s.health > 0 && s.health <= 4);
+    dots[name].classList.toggle("down", s.health <= 0);
+    dots[name].classList.toggle("on", name === picked);
+    dots[name].setAttribute("aria-label", `${name}, at the ${label(s.at)}, health ${s.health}, stress ${s.stress}`);
+  }
+  $("at").value = n;
+  $("now").textContent = n ? `step ${n} of ${last}` : "the start";
+  const log = $("log"); log.replaceChildren();
+  if (!n) {
+    log.append(el("p", "told", "Everybody is where the scenario puts them. Press Play, or use the arrow keys."));
+  } else {
+    const s = R.steps[n - 1], before = danger(n - 1);
+    log.append(el("h2", "", `Step ${n}, hazard ${s.hazard} of 10`));
+    if (s.narration) log.append(el("p", "told", s.narration));
+    const turns = picked ? s.turns.filter(t => t.who === picked || t.helped === picked) : s.turns;
+    if (!turns.length) log.append(el("p", "about", picked ? `${picked} did not act in this step.` : "Nobody acted."));
+    for (const t of turns) log.append(turnCard(t, before));
+  }
+  $("end").hidden = n !== last;
+  if (!timer) $("play").textContent = n === last ? "Again" : "Play";
+  sheet(states);
+}
+function turnCard(t, before) {
+  const card = el("article", "turn");
+  const who = el("button", "who", t.who); who.type = "button"; who.onclick = () => pick(t.who);
+  card.append(who, el("span", "at", `  at the ${label(t.from)}${t.felt ? ", " + t.felt : ""}`));
+  if (t.said) card.append(el("p", "said", `“${t.said}”`));
+  if (t.did) card.append(el("p", "did", t.did));
+  const result = [];
+  if (t.helped) result.push(t.led ? `led ${t.helped} to the ${label(t.to)}` : `helped ${t.helped}`);
+  if (!t.led && t.from !== t.to) result.push(`went to the ${label(t.to)}`);
+  const risk = t.from !== t.to && !before.has(t.from) && before.has(t.to);
+  if (result.length) card.append(el("p", "result" + (risk ? " risk" : ""), result.join(", ") + (risk ? ", into danger" : "")));
+  if (picked === t.who && t.thought) card.append(el("p", "thought", `Thinking: ${t.thought}`));
+  return card;
+}
+function sheet(states) {
+  const box = $("sheet"); box.hidden = !picked; box.replaceChildren();
+  if (!picked) return;
+  const p = R.people.find(q => q.name === picked), s = states[picked];
+  const head = el("header"), title = el("div");
+  title.append(el("h2", "", p.name), el("div", "about", `${p.age}, ${p.occupation}. Health ${s.health}, stress ${s.stress}.`));
+  const close = el("button", "", "Everybody"); close.type = "button"; close.onclick = () => pick(null);
+  head.append(title, close);
+  const list = el("dl", "traits");
+  for (const [k, v] of Object.entries(p.traits)) { const row = el("div"); row.append(el("dt", "", label(k)), el("dd", "", `${v} / 10`)); list.append(row); }
+  box.append(head, list);
+}
+function pick(name) { picked = picked === name ? null : name; show(n); }
+
+/* controls */
+function stop() { clearTimeout(timer); timer = null; $("play").textContent = n === last ? "Again" : "Play"; }
+function play() {
+  if (timer) return stop();
+  if (n === last) show(0);
+  $("play").textContent = "Pause";
+  const next = () => {
+    show(n + 1);
+    if (n === last) return stop();
+    const words = R.steps[n - 1].turns.reduce((a, t) => a + (t.said || "").split(" ").length, 0);
+    timer = setTimeout(next, 2200 + Math.min(words, 60) * 70);
+  };
+  timer = setTimeout(next, 500);
+}
+$("play").onclick = play;
+$("at").max = last;
+$("at").oninput = e => { stop(); show(+e.target.value); };
+document.addEventListener("keydown", e => {
+  if (e.target === $("at") || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === "ArrowRight" || e.key === "ArrowLeft") { stop(); show(n + (e.key === "ArrowRight" ? 1 : -1)); }
+  if (e.key === "Escape" && picked) pick(null);
+});
+
+const run = R.run;
+$("title").textContent = run.scenario;
+$("about").textContent = [`${R.people.length} people`, `${last} step${last === 1 ? "" : "s"}`, run.model, run.seed != null ? `seed ${run.seed}` : null].filter(Boolean).join(", ");
+if (run.change) $("about").append(el("span", "warn", `. Changed: ${run.change}`));
+if (run.backend === "stub") $("about").append(el("span", "warn", ". No model was used, so everybody says the same line."));
+for (const [name, value] of R.outcome) { const tr = el("tr"); tr.append(el("td", "", name), el("td", "", value)); $("outcome").append(tr); }
+$("foot").append("Recorded with ");
+const link = el("a", "", "EmotionSim"); link.href = "https://github.com/jasperan/emotion-engine"; link.style.color = "inherit";
+$("foot").append(link, ". People, places and events are fictional; the words come from a language model. The numbers are counted from the recorded positions and health.");
+const wanted = new URLSearchParams(location.search).get("step") ?? location.hash.replace("#step=", "");
+show(/^\d+$/.test(wanted) ? +wanted : 0);
+</script>
+</body>
+</html>

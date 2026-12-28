@@ -112,7 +112,7 @@ def detect_llm_backend(preferred: str | None = None, timeout: float = 1.0) -> st
         _llm_backend = "ollama"
         return "ollama"
 
-    logger.warning(
+    logger.info(
         "Runtime detect: no vLLM/Ollama reachable; falling back to the "
         "deterministic offline stub backend (no network)."
     )

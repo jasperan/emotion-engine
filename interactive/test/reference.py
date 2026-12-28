@@ -83,7 +83,7 @@ def scene_order(people, seed, grounded):
         },
         scene_director=SceneDirector(), grounded=grounded, current_step=1, world_state={},
         _run_seed=seed, on_event=lambda *_: None,
-        _tick_single_agent=tick, _update_agents_in_world_state=lambda: None,
+        _tick_single_agent=tick, _update_agent_in_world_state=lambda agent_id: None,
     )
     runtime.place_in_line = lambda agent_id: SimulationEngine.place_in_line(runtime, agent_id)
     asyncio.run(SceneProcessor(runtime).run_single_scene("here", list(runtime.agents), [], [], []))

@@ -10,8 +10,11 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from emotionsim.agents import grounded
+from emotionsim.agents.human import HumanAgent
 from emotionsim.scenarios.defaults import DEFAULT_SCENARIOS
 from emotionsim.scenarios.library import scenario_dict
+from emotionsim.schemas.persona import Persona
 from emotionsim.schemas.scenario import ScenarioCreate
 
 #: Persona fields ``--set`` accepts. Traits run from 1 to 10.
@@ -149,4 +152,15 @@ def set_trait(scenario: dict[str, Any], assignment: str) -> tuple[dict[str, Any]
     if not raw.isdigit() or not 1 <= int(raw) <= 10:
         raise CastError(f"{trait} runs from 1 to 10, got '{raw}'.")
     before, persona[trait] = persona[trait], int(raw)
+    if trait not in ("stress_level", "health") and _identity(persona) == _identity({**persona, trait: before}):
+        raise CastError(
+            f"{trait} {raw} reads the same to the model as {before}: it is told whether a trait is "
+            "low (1 to 3), middling (4 to 6) or high (7 to 10)."
+        )
     return changed, f"{name}: {trait.replace('_', ' ')} {raw} instead of {before}"
+
+
+def _identity(persona: dict[str, Any]) -> str:
+    """What the model is told about who this person is."""
+    person = HumanAgent(name=persona["name"], persona=Persona.model_validate(persona))
+    return f"{person._identity_prompt()}\n{grounded.character(person.persona, person.goals)}"

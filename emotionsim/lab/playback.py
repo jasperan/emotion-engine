@@ -159,6 +159,10 @@ def show_pairs(console: Console, seeds: Sequence[int], before: list[dict[str, An
         console.print(f"These {len(before)} pairs cannot tell whether the change keeps more or fewer people out of danger.")
     else:
         console.print(f"In these {len(before)} pairs the change leaves {'more' if middle > 0 else 'fewer'} people out of danger.")
+    console.print(
+        f"[{QUIET}]That is the outcome to judge by. The other rows help to explain it; with this many of them, "
+        f"one is likely to look clear by chance.[/{QUIET}]"
+    )
 
 
 class LiveView:

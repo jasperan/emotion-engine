@@ -110,6 +110,7 @@ class SimulationEngine:
 
         # How the environment evolves, from the scenario's world config
         self._world_dynamics: dict[str, Any] | None = None
+        self._situation = ""  # the scenario's description, for the environment in grounded mode
 
         # Agents
         self.agents: dict[str, Agent] = {}
@@ -155,7 +156,6 @@ class SimulationEngine:
         self.grounded = settings.grounded_agents_enabled is True
         self._run_seed: int | None = None
         self._random: random.Random | None = None  # this run's own generator, when seeded
-        self.turns_taken: collections.Counter[str] = collections.Counter()  # agent_id -> turns
         self._led_by: dict[str, str] = {}  # helper_id -> person who follows them this step
         self._helped_by: dict[str, str] = {}  # helped_id -> last person who helped them this step
         self._moved: set[str] = set()  # people who changed place this step: one move each
@@ -401,7 +401,8 @@ class SimulationEngine:
         # with the run. Runs of earlier versions have none and go on with the defaults.
         scenario = run.record.get("scenario") or {"config": {}, "agent_templates": []}
         self._world_dynamics = scenario["config"].get("dynamics") or None
-        environments = {t["name"]: t for t in scenario["agent_templates"] if t["role"] == "environment"}
+        self._situation = scenario.get("description") or ""
+        templates = {t["name"]: t for t in scenario["agent_templates"]}
 
         for model in agent_models:
             # Recreate agent instance based on role
@@ -411,10 +412,10 @@ class SimulationEngine:
                 "model_id": model.model_id or "qwen3.5:27b",
                 "provider": model.provider or "ollama",
                 "persona": model.persona,
-                "goals": model.persona.get("goals", []) if model.persona else [],
+                "goals": templates.get(model.name, {}).get("goals") or [],
             }
-            if model.role == "environment" and model.name in environments:
-                template = environments[model.name]
+            if model.role == "environment" and model.name in templates:
+                template = templates[model.name]
                 config["environment_type"] = template.get("environment_type")
                 config["dynamics_config"] = template.get("dynamics_config")
 
@@ -508,6 +509,7 @@ class SimulationEngine:
         seed = scenario_config.get("seed")
         self._run_seed = seed
         self._world_dynamics = world_config.get("dynamics") or None
+        self._situation = scenario_config.get("description") or ""
         if seed is not None:
             self._random = random.Random(seed)
 
@@ -619,8 +621,9 @@ class SimulationEngine:
                 name=config.get("name", "Environment"),
                 model_id=default_model,
                 provider=default_provider,
-                environment_type=config.get("environment_type") or "flood",
+                environment_type=config.get("environment_type") or ("" if self.grounded else "flood"),
                 dynamics_config=config.get("dynamics_config") or self._world_dynamics,
+                situation=self._situation,
             )
         elif role == "designer":
             return DesignerAgent(
@@ -1361,6 +1364,8 @@ class SimulationEngine:
                 if self.disaster is not None:
                     self.disaster[self.current_step, agent.name] = response
             agent.last_reasoning = response.reasoning or None
+            if self.grounded and response.message:
+                agent.told.append(response.message.content)
 
             for action in response.actions:
                 action_dict = {
@@ -1454,7 +1459,6 @@ class SimulationEngine:
         if self.grounded:
             if agent.dynamic_state.get("health", 10) <= 0:
                 return  # unresponsive: others can still see and move them
-            self.turns_taken[agent_id] += 1
 
         # Check if agent is in a conversation and it's their turn
         in_conversation = False
@@ -1541,6 +1545,7 @@ class SimulationEngine:
         # Build world state with all context
         agent_world_state = self.world_state.copy()
         if self.grounded:
+            agent_world_state["_just_arrived"] = agent_id in self._moved
             agent_world_state["_cast"] = {
                 aid: f"{a.persona.age}, {a.persona.occupation.lower()}"
                 for aid, a in self.agents.items() if isinstance(a, HumanAgent)
@@ -2159,6 +2164,15 @@ class SimulationEngine:
             return nullcontext()
         return turn_seed(self._run_seed, self.current_step, agent.name)
 
+    def place_in_line(self, agent_id: str) -> float:
+        """Where somebody comes in the order of this step: drawn from the seed and their name.
+
+        Not from a shared generator, so that removing one person leaves the others in order.
+        """
+        if self._run_seed is None:
+            return random.random()
+        return random.Random(f"{self._run_seed}:{self.current_step}:{self.agents[agent_id].name}").random()
+
     def _speak_nearby(self, agent_id: str, content: str) -> dict[str, Any]:
         """Deliver speech to everybody in the same place and in the places next to it."""
         location = self._agent_locations.get(agent_id, "unknown")
@@ -2183,7 +2197,8 @@ class SimulationEngine:
             return False
 
         if self._helped_by.get(agent_id) == target_id:
-            return False  # holding on to the person who is helping you is not helping them
+            helper._action_feedback.append(f"{helped.name} is the one helping you. That does not count as helping them.")
+            return False
 
         action.target = helped.name  # models write first names and nicknames; log the person
         helped.update_stress(-1)
@@ -2566,8 +2581,8 @@ class SimulationEngine:
             return True # Successfully "stayed" at location, no event emitted
 
         if self.grounded and agent_id in self._moved:
+            agent._action_feedback.append(f"You did not get to the {target_location.replace('_', ' ')}: you had only just come here.")
             return False  # already changed place this step, on foot or led by somebody
-
 
         # Check if already travelling
         travel_state = agent.dynamic_state.get("travel", None)
@@ -2790,6 +2805,11 @@ class SimulationEngine:
                 continue
 
             loc_data = locations[location]
+            if self.grounded:  # what people are told: danger costs health, nothing else changes it
+                if loc_data.get("hazard_affected"):
+                    health = float(agent.dynamic_state.get("health", 10))
+                    agent.dynamic_state["health"] = max(0.0, health - float(hazard_level) / 10)
+                continue
 
             # Apply location effects
             location_effects = loc_data.get("location_effects", {})
@@ -2830,8 +2850,7 @@ class SimulationEngine:
             # Apply hazard-based effects if location is hazard-affected
             if loc_data.get("hazard_affected", False) and hazard_level > 0:
                 # Higher hazard levels cause more health loss
-                # Grounded runs are short, so standing in danger has to cost something.
-                health_loss = (hazard_level / 10.0) * (1.0 if self.grounded else 0.3)
+                health_loss = (hazard_level / 10.0) * 0.3
                 current_health = agent.dynamic_state.get("health", 10)
                 agent.dynamic_state["health"] = max(0, current_health - health_loss)
 

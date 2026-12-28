@@ -6,7 +6,7 @@ import json
 import pytest
 
 from emotionsim.agents.environment import EnvironmentAgent
-from emotionsim.agents.grounded import spoken_words
+from emotionsim.agents.grounded import character, spoken_words
 from emotionsim.core.config import Settings, get_settings
 from emotionsim.llm import base as llm_base
 from emotionsim.llm.base import LLMResponse
@@ -65,6 +65,8 @@ class ScriptedClient:
 @pytest.fixture
 def grounded(monkeypatch, db_session):
     monkeypatch.setattr(get_settings(), "grounded_agents_enabled", True)
+    # In the order they are written, so that a script knows who goes first.
+    monkeypatch.setattr(SimulationEngine, "place_in_line", lambda self, agent_id: list(self.agents).index(agent_id))
 
     async def run(script, people, steps=1, seed=7, places=PLACES):
         client = ScriptedClient(script)
@@ -225,8 +227,50 @@ async def test_two_runs_can_share_one_disaster(grounded, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_the_environment_is_told_the_scenario_but_not_who_is_where(grounded):
+    environment = {"role": "environment", "name": "Water"}
+    engine, _, _ = await grounded({}, [environment, _person("Ada Lovelace", "bridge")])
+    agent = next(a for a in engine.agents.values() if a.role == "environment")
+    agent.situation = "A lift is stuck."
+    told = agent.get_system_prompt() + agent.build_context(engine.world_state, [{"from_agent_name": "Ada Lovelace", "content": "Help!"}])
+    assert "A lift is stuck." in told and "flood disaster" not in told
+    assert "Ada" not in told and "Help!" not in told
+
+
+@pytest.mark.asyncio
+async def test_somebody_who_was_led_is_told_they_cannot_go_on(grounded):
+    script = {"Ada": [{"move_to": "street", "helps": "Bo Ek"}], "Bo": [{"move_to": "safe_hill"}]}
+    _, client, where = await grounded(script, [_person("Ada Lovelace", "bridge"), _person("Bo Ek", "bridge")])
+    assert where["Bo Ek"] == "street"
+    assert "you cannot go anywhere else until the next one" in client.acts[1][1]
+
+
+@pytest.mark.asyncio
+async def test_goals_and_every_trait_reach_the_prompt(grounded):
+    person = _person("Ada Lovelace", "bridge", risk_tolerance=9)
+    person["goals"] = ["Find the lifeboat"]
+    engine, _, _ = await grounded({}, [person, _person("Bo Ek", "street")])
+    ada = next(a for a in engine.agents.values() if a.name == "Ada Lovelace")
+    text = character(ada.persona, ada.goals)
+    assert "Find the lifeboat" in text and "You take risks other people would not." in text
+
+
+@pytest.mark.asyncio
 async def test_danger_costs_health_every_step_without_an_environment(grounded):
     """The prompt promises it, so it must not depend on the environment model sending an update."""
     engine, _, _ = await grounded({}, [_person("Ada Lovelace", "bridge"), _person("Bo Ek", "safe_hill")], steps=2)
     health = {a.name: round(a.dynamic_state["health"], 1) for a in engine.agents.values()}
     assert health == {"Ada Lovelace": 9.0, "Bo Ek": 10.0}  # hazard 5: half a point per step
+
+
+@pytest.mark.asyncio
+async def test_the_seed_and_no_trait_decides_who_acts_first(monkeypatch, db_session):
+    async def order(seed, **ada):
+        engine = SimulationEngine(run_id="order", db_session=db_session)
+        engine._run_seed = seed
+        people = {n: type("P", (), {"name": n, **ada})() for n in ("Ada", "Bo", "Cy", "Di")}
+        engine.agents = people
+        return sorted(people, key=engine.place_in_line)
+
+    assert await order(1) == await order(1, extraversion=10)
+    assert len({tuple(await order(seed)) for seed in range(10)}) > 3

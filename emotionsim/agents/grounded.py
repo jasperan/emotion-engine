@@ -32,7 +32,7 @@ Rules:
 - You can touch, hold, carry or help only the people listed under "Here with you".
 - If you help someone and also move, they come with you.
 - "action" shows the decision you made in "move_to" and "helps", nothing else.
-- People in the next place hear you if you shout. Nobody further away does.
+- People in the next place hear what you say too. Nobody further away does.
 - Say something new, or nothing at all. Do not repeat what was already said.
 - Going to a place that is in danger costs you health. Do it only for a reason this person would have.
 - Do one thing, now. Act the way this person would, not the way a hero would."""
@@ -45,6 +45,82 @@ def enabled(agent: Any) -> bool:
 
         return get_settings().grounded_agents_enabled is True
     return agent.grounded
+
+
+#: Traits the identity prompt leaves out, as (low, high) sentences. Middling values say nothing.
+_TRAITS = {
+    "openness": ("You trust what you know. New ideas have to wait.", "You try things nobody has tried before."),
+    "risk_tolerance": ("You avoid risk. You would rather wait than gamble.", "You take risks other people would not."),
+    "empathy_level": ("Other people's pain does not move you much.", "Other people's pain reaches you at once."),
+}
+
+
+def character(persona: Any, goals: list[str]) -> str:
+    """The rest of who somebody is: traits the identity prompt leaves out, and what they want."""
+    lines = []
+    for trait, (low, high) in _TRAITS.items():
+        value = getattr(persona, trait, 5)
+        if value <= 3 or value >= 7:
+            lines.append(low if value <= 3 else high)
+    if goals:
+        lines.append("What you want: " + "; ".join(g.rstrip(".") for g in goals) + ".")
+    return "\n".join(lines)
+
+
+DISASTER_FORMAT = """Respond ONLY as JSON, no markdown, no extra text:
+{
+  "actions": [
+    {
+      "action_type": "environment_update",
+      "target": "world_state",
+      "parameters": {
+        "hazard_level": <number 0-10>,
+        "affected_locations": ["<every place that is in danger after this step>"]
+      }
+    }
+  ],
+  "message": {
+    "content": "<what people see and hear, at most two short sentences>",
+    "to_target": "broadcast",
+    "message_type": "system"
+  }
+}
+
+Rules:
+- "hazard_level" moves by at most 2 per step.
+- A place in danger stays in danger. Add a place when the disaster reaches it.
+- Use the place names exactly as written.
+- "content" tells what changed. When it says that a place floods, burns, breaks or is lost, that place
+  must be in "affected_locations". Say nothing bad about any other place.
+- You do not know where people are. Mention nobody."""
+
+
+def disaster_identity(agent: Any) -> str:
+    """System prompt of the environment."""
+    kind = f"{agent.environment_type} " if agent.environment_type else ""
+    return (
+        f"You decide how a {kind}disaster develops, one step at a time. "
+        f"It is dangerous, plausible and gets worse before it gets better.\n\n{DISASTER_FORMAT}"
+    )
+
+
+def disaster(agent: Any, world_state: dict[str, Any]) -> str:
+    """What the environment is told. Not who is where: the disaster does not react to people."""
+    places = world_state.get("locations", {})
+    lines = [f"Step {world_state.get('current_step', 0)}."]
+    if agent.situation:
+        lines.append(f"\nThe situation: {agent.situation}")
+    lines.append(f"\nHazard level now: {_number(world_state.get('hazard_level'), 0):g} of 10.")
+    lines.append("\nPlaces:")
+    for name, place in places.items():
+        state = "in danger" if place.get("hazard_affected") else "out of danger"
+        beside = ", ".join(place.get("nearby", [])) or "nothing"
+        lines.append(f"- {name} ({state}), next to {beside}")
+    if agent.told:
+        lines.append("\nWhat happened so far:")
+        lines += [f"- {entry}" for entry in agent.told[-HISTORY_TURNS:]]
+    lines.append("\nWhat happens in this step?")
+    return "\n".join(lines)
 
 
 def place_label(name: str) -> str:
@@ -114,7 +190,11 @@ def situation(agent: Any, world_state: dict[str, Any], messages: list[dict[str, 
     if agent.grounded_plan:
         lines.append(f"Your plan was: {agent.grounded_plan}")
 
-    lines.append("\nPlaces you can reach from here:")
+    held = world_state.get("_just_arrived") is True
+    lines.append(
+        "\nYou were brought here in this step, so you cannot go anywhere else until the next one. Next to here:"
+        if held else "\nPlaces you can reach from here:"
+    )
     for name in place.get("nearby", []):
         there = [
             f"{info.get('name')} ({condition(info)})"
@@ -150,17 +230,6 @@ def spoken_words(speech: str) -> str:
     """The words themselves, when a model writes ``Ada shouts, "Run!"`` as speech."""
     reported = re.match(r"""(?i)^[^"“]{0,60}\b(?:says?|shouts?|yells?|screams?|whispers?)\b[^"“']{0,20}["“'](.+)["”']\.?$""", speech)
     return reported.group(1).strip() if reported else speech
-
-
-def people_report(world_state: dict[str, Any]) -> str:
-    """Who is where and in what shape, for the environment agent."""
-    rows = [
-        f"- {info.get('name')}: {place_label(info.get('location', 'unknown'))}, "
-        f"health {_number(info.get('health'), 10):.0f}/10, {condition(info)}"
-        for info in world_state.get("agents", {}).values()
-        if info.get("role") == "human"
-    ]
-    return "\n".join(rows)
 
 
 def _number(value: Any, fallback: float) -> float:

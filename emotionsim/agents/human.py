@@ -584,7 +584,9 @@ Your inventory: {inv_str}
 
         # 7. ACT phase (always runs)
         if grounded_view is not None:
-            system_prompt = f"{self._identity_prompt()}\n\n{grounded.ACT_FORMAT}"
+            system_prompt = "\n\n".join(
+                part for part in (self._identity_prompt(), grounded.character(self.persona, self.goals), grounded.ACT_FORMAT) if part
+            )
             context = grounded_view
         else:
             system_prompt = self.get_system_prompt()

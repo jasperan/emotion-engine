@@ -19,6 +19,7 @@ class EnvironmentAgent(Agent):
         provider: str = "ollama",
         environment_type: str = "flood",
         dynamics_config: dict[str, Any] | None = None,
+        situation: str = "",
     ):
         super().__init__(
             agent_id=agent_id,
@@ -30,6 +31,8 @@ class EnvironmentAgent(Agent):
         )
 
         self.environment_type = environment_type
+        self.situation = situation  # the scenario's description (grounded mode)
+        self.told: list[str] = []  # its own earlier narration (grounded mode)
         self.dynamics_config = dynamics_config or {
             "intensity_growth": 0.1,  # How fast hazards increase
             "resource_spawn_rate": 0.2,  # Chance of new resources
@@ -38,6 +41,8 @@ class EnvironmentAgent(Agent):
 
     def get_system_prompt(self) -> str:
         """Generate system prompt for environment agent"""
+        if grounded.enabled(self):
+            return grounded.disaster_identity(self)
         return f"""You are the Environment Controller for a {self.environment_type} disaster simulation.
 
 Your role is to:
@@ -97,6 +102,8 @@ Be dramatic but fair. Create challenges that test human cooperation and decision
         step_events: list[str] | None = None,
     ) -> str:
         """Build context for environment decisions"""
+        if grounded.enabled(self):
+            return grounded.disaster(self, world_state)
         # Current world state summary
         hazard_level = world_state.get("hazard_level", 0)
         current_step = world_state.get("current_step", 0)
@@ -122,28 +129,11 @@ Recent Agent Actions:
             content = msg.get("content", "")
             context += f"- {sender}: {content}\n"
 
-        third = "Are any locations becoming inaccessible or newly accessible?"
-        if grounded.enabled(self):
-            third = "Which places are in danger now?"
-            context += f"""
-People:
-{grounded.people_report(world_state)}
-
-Places in danger: {', '.join(n for n, p in locations.items() if p.get('hazard_affected')) or 'none'}
-
-Rules: use only the place names and people listed above. The hazard level moves by at most 2 per
-step. Use "environment_update" only: what a place does to people follows from its danger. Narrate what changed in at most two short sentences: what people
-there would see and hear. Name no one, and never call them agents.
-"affected_locations" is the only list of places that is read, so add no other keys. Put every place
-that is in danger now in it. When your story says that a place floods, burns, breaks or is lost, that
-place must be in the list. When it is not in the list, say nothing bad about it.
-"""
-
-        context += f"""
+        context += """
 Based on the current state and agent actions, determine:
 1. Should the hazard level increase, decrease, or stay the same?
 2. Should any new resources or events be spawned?
-3. {third}
+3. Are any locations becoming inaccessible or newly accessible?
 
 Respond with appropriate environmental updates."""
 

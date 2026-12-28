@@ -44,8 +44,8 @@ class SceneProcessor:
             return
         ordered = [initiator_id] + [a for a in available if a != initiator_id]
         if rt.grounded:
-            # Everybody acts once per step; whoever has had the fewest turns goes first.
-            turn_ids = sorted(ordered, key=lambda aid: rt.turns_taken[aid])
+            # Everybody acts once per step, in an order that no trait decides.
+            turn_ids = sorted(available, key=rt.place_in_line)
         else:
             turn_ids = ordered[:rt.scene_director.max_turns]
 

@@ -72,7 +72,7 @@ def outcomes(recording: dict[str, Any], among: set[str] | None = None) -> dict[s
 ROWS = (
     ("out of danger at the end", lambda o: o["out_of_danger_end"]),
     ("average health at the end", lambda o: o["health_end"]),
-    ("average stress at the end", lambda o: o["stress_end"]),
+    ("average stress, by the model's own account", lambda o: o["stress_end"]),
     ("times somebody helped somebody", lambda o: len(o["help"])),
     ("times somebody was led to another place", lambda o: sum(h["led_to"] is not None for h in o["help"])),
     ("times somebody walked into danger", lambda o: len(o["went_into_danger"])),

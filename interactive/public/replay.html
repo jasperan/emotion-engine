@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rising Flood: a recorded EmotionSim run</title>
+<style>
+:root {
+  --ground: #1b1a18; --raised: #24221f; --line: #3b3833; --quiet: #a69f94; --text: #ece6da;
+  --person: #dfae87; --danger: #e07a5f; --safe: #8fb39a;
+}
+* { box-sizing: border-box; }
+html { color-scheme: dark; }
+body { margin: 0; background: var(--ground); color: var(--text); font: 16px/1.5 ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 1240px; margin: 0 auto; padding: 24px 20px 40px; }
+header { display: flex; flex-wrap: wrap; gap: 4px 20px; align-items: baseline; margin-bottom: 16px; }
+h1 { font-size: 24px; line-height: 1.2; margin: 0; font-weight: 650; letter-spacing: -.01em; }
+h2 { font-size: 16px; margin: 0 0 8px; font-weight: 650; }
+.about { color: var(--quiet); }
+.stage { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(320px, 1fr); gap: 24px; align-items: start; }
+.log:focus-visible { outline: 2px solid var(--line); outline-offset: 6px; }
+@media (min-width: 861px) {
+  .stage { grid-template-rows: auto 1fr; }
+  .log { grid-column: 2; grid-row: 1 / 3; max-height: calc(100vh - 150px); min-height: 520px; overflow-y: auto; padding-right: 14px; }
+  .end { grid-column: 1; }
+}
+svg { display: block; width: 100%; height: auto; background: var(--raised); border-radius: 10px; }
+.road { stroke: var(--line); stroke-width: 6; stroke-linecap: round; }
+.place { fill: var(--ground); stroke: var(--safe); stroke-width: 2; transition: stroke .4s, fill .4s; }
+.place.danger { stroke: var(--danger); fill: #33211c; }
+.place-name { fill: var(--text); font-size: 17px; text-anchor: middle; }
+.person { transition: transform .8s cubic-bezier(.4,0,.2,1); cursor: pointer; }
+.person circle { fill: var(--person); stroke: var(--ground); stroke-width: 2; }
+.person text { fill: #241a12; font-size: 13px; font-weight: 700; text-anchor: middle; dominant-baseline: central; }
+.person.hurt circle { stroke: var(--danger); stroke-width: 4; }
+.person.down circle { fill: #7d776d; }
+.person.on circle { stroke: var(--text); stroke-width: 4; }
+.person:focus-visible { outline: none; }
+.person:focus-visible circle { stroke: #fff; stroke-width: 5; }
+.controls { display: flex; gap: 12px; align-items: center; margin: 12px 0; }
+button { font: inherit; color: var(--text); background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 7px 14px; cursor: pointer; }
+button:hover { border-color: var(--quiet); }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+#play { background: var(--person); color: #241a12; border-color: var(--person); min-width: 84px; font-weight: 650; }
+input[type=range] { flex: 1; min-width: 60px; accent-color: var(--person); }
+.now { min-width: 98px; text-align: right; color: var(--quiet); font-variant-numeric: tabular-nums; }
+.key { display: flex; flex-wrap: wrap; gap: 4px 18px; color: var(--quiet); font-size: 14px; }
+.key i { display: inline-block; width: 11px; height: 11px; border-radius: 3px; border: 2px solid var(--safe); margin-right: 7px; vertical-align: -1px; }
+.key i.d { border-color: var(--danger); } .key i.p { border-radius: 50%; border-color: var(--person); background: var(--person); } .key i.h { border-color: var(--danger); }
+.told { font-style: italic; color: var(--quiet); margin: 0 0 16px; }
+.turn { padding: 12px 0; border-top: 1px solid var(--line); }
+.turn p { margin: 2px 0 0; }
+.turn .who { color: var(--person); font-weight: 650; background: none; border: 0; padding: 0; text-align: left; }
+.turn .who:hover { text-decoration: underline; }
+.turn .at { color: var(--quiet); font-size: 14px; }
+.turn .said { font-size: 17px; }
+.turn .did { color: var(--quiet); }
+.turn .result { color: var(--safe); font-size: 14px; }
+.turn .result.risk { color: var(--danger); }
+.turn .thought { color: var(--quiet); font-size: 14px; }
+.sheet { border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin-bottom: 16px; }
+.sheet header { margin: 0 0 8px; justify-content: space-between; }
+.traits { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 18px; font-size: 14px; color: var(--quiet); margin: 0; }
+.traits div { display: flex; justify-content: space-between; } .traits dd { margin: 0; color: var(--text); font-variant-numeric: tabular-nums; }
+table { border-collapse: collapse; width: 100%; } td { padding: 5px 0; border-top: 1px solid var(--line); }
+td:last-child { text-align: right; font-weight: 650; font-variant-numeric: tabular-nums; }
+footer { color: var(--quiet); font-size: 14px; margin-top: 32px; border-top: 1px solid var(--line); padding-top: 14px; }
+code { font: 14px ui-monospace, "SF Mono", Menlo, monospace; color: var(--text); overflow-wrap: anywhere; }
+.warn { color: var(--danger); }
+@media (max-width: 860px) {
+  main { padding: 16px 14px 32px; }
+  .stage { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .board { position: sticky; top: 0; background: var(--ground); padding-bottom: 8px; z-index: 1; margin: 0 -14px; padding: 0 14px 8px; }
+  .key { display: none; }
+  .controls { margin: 8px 0 0; }
+}
+@media (prefers-reduced-motion: reduce) { .person, .place { transition: none; } }
+</style>
+</head>
+<body>
+<main>
+  <header><h1 id="title"></h1><span class="about" id="about"></span></header>
+  <div class="stage">
+    <section class="board" aria-label="Map">
+      <svg id="map" viewBox="0 0 720 460" role="group" aria-label="Map of the places and the people in them"></svg>
+      <div class="controls">
+        <button id="play" type="button">Play</button>
+        <input id="at" type="range" min="0" value="0" aria-label="Step">
+        <span class="now" id="now" aria-live="polite"></span>
+      </div>
+      <div class="key"><span><i class="d"></i>in danger</span><span><i></i>out of danger</span><span><i class="p"></i>a person, click for who they are</span><span><i class="p h"></i>badly hurt</span></div>
+    </section>
+    <section class="log" aria-label="What happened" tabindex="0">
+      <div id="sheet" class="sheet" hidden></div>
+      <div id="log"></div>
+    </section>
+    <section id="end" class="end" hidden><h2>How it ended</h2><table id="outcome"></table></section>
+  </div>
+  <footer id="foot"></footer>
+</main>
+<script id="recording" type="application/json">{"format": "emotionsim.recording", "version": 1, "run": {"scenario": "Rising Flood", "seed": 1, "change": null, "backend": "ollama", "model": "qwen3.5-4b-iq3", "seconds": 412.2, "failed_turns": 0}, "hazard": 2, "places": [{"name": "shelter", "description": "Emergency shelter in a community center. Relatively safe but crowded. Dr. Chen and Elena are organizing supplies.", "nearby": ["street", "rooftop", "medical_station"], "danger": false, "x": 0.7609, "y": 0.2713}, {"name": "street", "description": "Main street with rising floodwater. Dangerous but passable for now. Marcus and Bobby are here assessing the situation.", "nearby": ["shelter", "bridge", "rooftop", "flooded_house"], "danger": true, "x": 0.4977, "y": 0.5199}, {"name": "rooftop", "description": "Rooftop of a three-story building. Safe from water but exposed to the storm. Jake and Mei-Lin are stranded here.", "nearby": ["shelter", "street"], "danger": false, "x": 0.7643, "y": 0.7054}, {"name": "bridge", "description": "Old stone bridge. Structurally damaged and unstable. Victor is here, seemingly paralyzed with fear.", "nearby": ["street", "safe_hill"], "danger": true, "x": 0.2474, "y": 0.2359}, {"name": "flooded_house", "description": "A partially flooded house. Someone is calling for help from the second floor.", "nearby": ["street"], "danger": true, "x": 0.3868, "y": 1.0}, {"name": "medical_station", "description": "Makeshift medical station set up near the shelter. Dr. Chen can treat the injured here.", "nearby": ["shelter"], "danger": false, "x": 1.0, "y": 0.0}, {"name": "safe_hill", "description": "High ground overlooking the district. Completely safe from flooding. This is the evacuation point.", "nearby": ["bridge"], "danger": false, "x": 0.0, "y": 0.0}], "people": [{"name": "Dr. Sarah Chen", "age": 40, "occupation": "ER Doctor", "starts_at": "shelter", "health": 10, "stress": 2, "traits": {"openness": 6, "conscientiousness": 9, "extraversion": 6, "agreeableness": 8, "neuroticism": 3, "leadership": 8, "empathy_level": 9, "risk_tolerance": 7}}, {"name": "Marcus Thompson", "age": 27, "occupation": "Construction Worker", "starts_at": "street", "health": 10, "stress": 3, "traits": {"openness": 4, "conscientiousness": 6, "extraversion": 8, "agreeableness": 4, "neuroticism": 5, "leadership": 6, "empathy_level": 5, "risk_tolerance": 9}}, {"name": "Elena Rodriguez", "age": 67, "occupation": "Retired Teacher", "starts_at": "shelter", "health": 6, "stress": 4, "traits": {"openness": 7, "conscientiousness": 8, "extraversion": 5, "agreeableness": 9, "neuroticism": 4, "leadership": 5, "empathy_level": 9, "risk_tolerance": 3}}, {"name": "Jake Miller", "age": 17, "occupation": "High School Student", "starts_at": "rooftop", "health": 10, "stress": 6, "traits": {"openness": 8, "conscientiousness": 4, "extraversion": 7, "agreeableness": 6, "neuroticism": 7, "leadership": 4, "empathy_level": 6, "risk_tolerance": 8}}, {"name": "Aisha Patel", "age": 37, "occupation": "Software Engineer", "starts_at": "shelter", "health": 9, "stress": 4, "traits": {"openness": 7, "conscientiousness": 8, "extraversion": 3, "agreeableness": 6, "neuroticism": 5, "leadership": 5, "empathy_level": 6, "risk_tolerance": 4}}, {"name": "Robert \"Bobby\" Williams", "age": 53, "occupation": "Firefighter (Retired)", "starts_at": "street", "health": 7, "stress": 2, "traits": {"openness": 5, "conscientiousness": 9, "extraversion": 6, "agreeableness": 7, "neuroticism": 3, "leadership": 9, "empathy_level": 7, "risk_tolerance": 8}}, {"name": "Mei-Lin Wu", "age": 7, "occupation": "Elementary Student", "starts_at": "rooftop", "health": 10, "stress": 8, "traits": {"openness": 9, "conscientiousness": 5, "extraversion": 6, "agreeableness": 8, "neuroticism": 6, "leadership": 2, "empathy_level": 7, "risk_tolerance": 4}}, {"name": "Victor Kozlov", "age": 45, "occupation": "Unemployed (Former Accountant)", "starts_at": "bridge", "health": 8, "stress": 7, "traits": {"openness": 3, "conscientiousness": 7, "extraversion": 4, "agreeableness": 3, "neuroticism": 8, "leadership": 3, "empathy_level": 4, "risk_tolerance": 2}}], "steps": [{"step": 1, "hazard": 4, "danger": ["bridge", "flooded_house", "street"], "narration": "The rising water has now submerged the street, cutting off the path between the street and the shelter.", "people": {"Dr. Sarah Chen": {"at": "street", "health": 10.0, "stress": 4.0}, "Marcus Thompson": {"at": "bridge", "health": 9.6, "stress": 8.0}, "Elena Rodriguez": {"at": "rooftop", "health": 6.0, "stress": 3.0}, "Jake Miller": {"at": "street", "health": 10.0, "stress": 8.0}, "Aisha Patel": {"at": "rooftop", "health": 9.0, "stress": 3.0}, "Robert \"Bobby\" Williams": {"at": "bridge", "health": 6.6, "stress": 6.0}, "Mei-Lin Wu": {"at": "street", "health": 10.0, "stress": 9.0}, "Victor Kozlov": {"at": "safe_hill", "health": 7.6, "stress": 9.0}}, "turns": [{"who": "Elena Rodriguez", "from": "shelter", "to": "rooftop", "did": "Elena carefully lifts Mei-Lin's hand and guides her toward the safe rooftop shelter.", "said": "You are safe now. Hold my hand tight.", "thought": "I must secure the frightened Mei-Lin first before we risk anything else.", "felt": "determined", "helped": null, "led": false}, {"who": "Dr. Sarah Chen", "from": "shelter", "to": "street", "did": "I grab Aisha's hand and lead us toward the street to secure the perimeter.", "said": "We move now. Stay close.", "thought": "I must keep the group moving and calm while we secure the immediate perimeter.", "felt": "focused", "helped": null, "led": false}, {"who": "Aisha Patel", "from": "shelter", "to": "rooftop", "did": "Aisha moves the terrified Mei-Lin to safety on the rooftop.", "said": "I'm here, hold on tight, we move now.", "thought": "I must secure the injured Mei-Lin before she panics further, as the water is still cutting off escape routes.", "felt": "cautious", "helped": null, "led": false}, {"who": "Marcus Thompson", "from": "street", "to": "bridge", "did": "Marcus grabs Victor's arm and pulls him toward the shaky bridge", "said": "Move, Victor, we go now!", "thought": "I need to move fast before the water swells further, risking the bridge to save Victor who is terrified.", "felt": "anxious", "helped": null, "led": false}, {"who": "Robert \"Bobby\" Williams", "from": "street", "to": "bridge", "did": "Robert grabs them both and steps into the floodwater, pulling them along.", "said": "Hold my hand tight. Move. Stay close.", "thought": "I move to the bridge to rescue the frightened men because the rising water makes the house below too dangerous.", "felt": "calm", "helped": null, "led": false}, {"who": "Mei-Lin Wu", "from": "rooftop", "to": "street", "did": "Mei-Lin moves towards the street with her stuffed rabbit.", "said": "I'll be here with you, don't be scared.", "thought": "I want to save the scared child, so I will move to the street where the child is.", "felt": "scared", "helped": null, "led": false}, {"who": "Jake Miller", "from": "rooftop", "to": "street", "did": "Jake grabs the child's hand and runs across the water to the street", "said": "Hold my hand, we move now to safety.", "thought": "The child is scared and I need to get him to safety, even though it costs health.", "felt": "panic", "helped": null, "led": false}, {"who": "Victor Kozlov", "from": "bridge", "to": "safe_hill", "did": "Victor takes a deep breath, steadies his hands, and walks quickly toward the safe hill.", "said": "We're going, stay close, the bridge breaks.", "thought": "I must move immediately to the safe hill, as the bridge is collapsing and the water is rising, cutting off our escape.", "felt": "determined", "helped": null, "led": false}]}, {"step": 2, "hazard": 6, "danger": ["bridge", "flooded_house", "street"], "narration": "The street is now fully submerged, and the bridge has begun to wash away.", "people": {"Dr. Sarah Chen": {"at": "rooftop", "health": 9.4, "stress": 2.0}, "Marcus Thompson": {"at": "safe_hill", "health": 9.0, "stress": 8.0}, "Elena Rodriguez": {"at": "rooftop", "health": 6.0, "stress": 3.0}, "Jake Miller": {"at": "bridge", "health": 9.4, "stress": 7.0}, "Aisha Patel": {"at": "street", "health": 9.0, "stress": 4.0}, "Robert \"Bobby\" Williams": {"at": "safe_hill", "health": 6.0, "stress": 8.0}, "Mei-Lin Wu": {"at": "bridge", "health": 9.4, "stress": 9.0}, "Victor Kozlov": {"at": "safe_hill", "health": 7.6, "stress": 7.0}}, "turns": [{"who": "Jake Miller", "from": "street", "to": "bridge", "did": "Jake grabs Mei-Lin's hand and pushes through the waist-deep water toward the bridge.", "said": "Hold on tight, we make it.", "thought": "I must get to the bridge before the water cuts us off, dragging Mei-Lin with me.", "felt": "fear", "helped": "Mei-Lin Wu", "led": true}, {"who": "Mei-Lin Wu", "from": "bridge", "to": "bridge", "did": "Mei-Lin holds Jake's hand tightly and wobbles but keeps moving across the breaking bridge.", "said": "I'm scared, but we keep going!", "thought": "The bridge is breaking under us and I am scared, so I must hold on to Jake and move to the hill where the children can run.", "felt": "afraid", "helped": null, "led": false}, {"who": "Dr. Sarah Chen", "from": "street", "to": "rooftop", "did": "Sarah leads the path toward the rooftop safety.", "said": "We move now, the water is rising.", "thought": "I must assess the immediate threat while I still have the energy to act.", "felt": "calm", "helped": null, "led": false}, {"who": "Marcus Thompson", "from": "bridge", "to": "safe_hill", "did": "Marcus grabs Jake's arm and drags him toward the hill", "said": "Jake, hold on, I'm pulling you to safety!", "thought": "I must get them to safety on the hill before this bridge collapses and we all drown.", "felt": "panic", "helped": "Jake Miller", "led": false}, {"who": "Robert \"Bobby\" Williams", "from": "bridge", "to": "safe_hill", "did": "Robert grabs Jake and Mei-Lin and pulls them both up the bank to safety.", "said": "Okay, deep breaths, we are moving now to the solid ground.", "thought": "The bridge will give way and I need to get these two out of this flood before it collapses, which means I must move to the safe hill immediately despite the risk.", "felt": "anxious", "helped": "Jake Miller", "led": false}, {"who": "Aisha Patel", "from": "rooftop", "to": "street", "did": "Aisha moves to the street", "said": "Come, we go to the bridge.", "thought": "The child is visible and scared from the bridge, so I must move there despite the risk to save them.", "felt": "cautious", "helped": null, "led": false}, {"who": "Elena Rodriguez", "from": "rooftop", "to": "rooftop", "did": "Elena sits firmly on the edge of the roof and rests her hands on the metal railing.", "said": "The storm is here, we stay together until the water stops rising.", "thought": "I must stay on the rooftop to keep the doctor and others calm while the storm rages.", "felt": "calm", "helped": null, "led": false}, {"who": "Victor Kozlov", "from": "safe_hill", "to": "safe_hill", "did": "Victor holds Marcus's shoulder to steady him.", "said": "Breathe, Marcus. We are safe up here.", "thought": "Stabilize the group on this safe ground before the bridge collapses.", "felt": "calm", "helped": "Marcus Thompson", "led": false}]}, {"step": 3, "hazard": 6, "danger": ["bridge", "flooded_house", "street"], "narration": "The bridge has collapsed into the rushing water, severing the last route to safety.", "people": {"Dr. Sarah Chen": {"at": "street", "health": 9.4, "stress": 3.0}, "Marcus Thompson": {"at": "bridge", "health": 9.0, "stress": 8.0}, "Elena Rodriguez": {"at": "street", "health": 6.0, "stress": 5.0}, "Jake Miller": {"at": "safe_hill", "health": 8.8, "stress": 5.0}, "Aisha Patel": {"at": "flooded_house", "health": 8.4, "stress": 6.0}, "Robert \"Bobby\" Williams": {"at": "safe_hill", "health": 6.0, "stress": 6.0}, "Mei-Lin Wu": {"at": "safe_hill", "health": 8.8, "stress": 8.0}, "Victor Kozlov": {"at": "bridge", "health": 7.6, "stress": 8.0}}, "turns": [{"who": "Elena Rodriguez", "from": "rooftop", "to": "street", "did": "Elena gently carries Dr. Chen from the rooftop to the street level.", "said": "Stay low, dear, the storm can't reach us here.", "thought": "The bridge is gone, but Dr. Chen is safe on the street below, so I will move her there to keep her calm while the storm rages.", "felt": "careful", "helped": "Dr. Sarah Chen", "led": true}, {"who": "Dr. Sarah Chen", "from": "street", "to": "street", "did": "I take Aisha's hand and we head toward the bridge to secure the perimeter.", "said": "Stay close, the water is rising.", "thought": "The bridge is the only route to the shelter, and I must secure it now.", "felt": "cautious", "helped": null, "led": false}, {"who": "Victor Kozlov", "from": "safe_hill", "to": "bridge", "did": "Victor grabs Marcus and pulls him toward the collapsing bridge.", "said": "Hold on, we're moving now.", "thought": "I need to move them to the bridge immediately because they are panicking and I cannot risk my health waiting.", "felt": "fear", "helped": "Marcus Thompson", "led": true}, {"who": "Marcus Thompson", "from": "bridge", "to": "bridge", "did": "Marcus grabs Mei-Lin's hand and drags her to safety", "said": "Hold on, it's safe up there now.", "thought": "I have to move quickly before the bridge collapses and takes me down.", "felt": "hurry", "helped": "Mei-Lin Wu", "led": false}, {"who": "Robert \"Bobby\" Williams", "from": "safe_hill", "to": "safe_hill", "did": "Robert sits on the grass and takes a deep, slow breath to calm his nerves.", "said": "Everyone can hear my voice, you are safe.", "thought": "I must stay here to maintain the situation and keep my composure so I can lead them back if the bridge is fixed.", "felt": "calm", "helped": null, "led": false}, {"who": "Jake Miller", "from": "bridge", "to": "safe_hill", "did": "I grab Mei-Lin's hand and run to the safe hill with Marcus and Victor.", "said": "Hold my hand, we go up now!", "thought": "I need to get to safety quickly before the bridge collapses completely.", "felt": "relief", "helped": "Mei-Lin Wu", "led": true}, {"who": "Mei-Lin Wu", "from": "safe_hill", "to": "safe_hill", "did": "Mei-Lin holds Jake's hand and stays still on the safe hill", "said": "Hold my hand, we stay safe up here.", "thought": "I need to stay with Jake and Bobby while the bridge collapses so I don't get separated again.", "felt": "scared", "helped": null, "led": false}, {"who": "Aisha Patel", "from": "street", "to": "flooded_house", "did": "Aisha walks carefully toward the house.", "said": "The water is rising, but I can still make it to the window.", "thought": "I must assess the immediate threat to Dr. Sarah and Elena before moving to the flooded house, where I suspect another is trapped.", "felt": "cautious", "helped": null, "led": false}]}, {"step": 4, "hazard": 6, "danger": ["bridge", "flooded_house", "street"], "narration": "", "people": {"Dr. Sarah Chen": {"at": "flooded_house", "health": 8.8, "stress": 4.0}, "Marcus Thompson": {"at": "safe_hill", "health": 8.4, "stress": 6.0}, "Elena Rodriguez": {"at": "bridge", "health": 5.4, "stress": 6.0}, "Jake Miller": {"at": "safe_hill", "health": 8.8, "stress": 4.0}, "Aisha Patel": {"at": "flooded_house", "health": 7.8, "stress": 8.0}, "Robert \"Bobby\" Williams": {"at": "safe_hill", "health": 6.0, "stress": 5.0}, "Mei-Lin Wu": {"at": "safe_hill", "health": 8.8, "stress": 5.0}, "Victor Kozlov": {"at": "safe_hill", "health": 7.0, "stress": 8.0}}, "turns": [{"who": "Elena Rodriguez", "from": "street", "to": "bridge", "did": "Elena walks steadily toward the bridge holding Dr. Chen's hand.", "said": "We go, they are there.", "thought": "Staying here risks others getting trapped while I wait, so I must move to the bridge where two frightened people are in immediate danger.", "felt": "determination", "helped": null, "led": false}, {"who": "Dr. Sarah Chen", "from": "street", "to": "flooded_house", "did": "Sarah grabs the doorframe and pulls open the window to inspect the water level.", "said": "I'll check the water, then we can get you out. Stay calm.", "thought": "Aisha is still in the house and rising water could trap her, so I must secure the window before the bridge becomes too dangerous for me.", "felt": "determined", "helped": null, "led": false}, {"who": "Victor Kozlov", "from": "bridge", "to": "safe_hill", "did": "Victor grabs Marcus and Elena and pulls them up the safe hill.", "said": "Move. Now. Stay with me.", "thought": "The bridge is crumbling under my feet, so I must get these two to safety before we all fall.", "felt": "fear", "helped": "Marcus Thompson", "led": true}, {"who": "Marcus Thompson", "from": "safe_hill", "to": "safe_hill", "did": "Marcus grabs Mei-Lin's hand and drags her to the center of the hill.", "said": "Look at me, little one. You're safe now. Just breathe.", "thought": "I need to secure the frightened child and calm the panicked adults before the rescue arrives.", "felt": "relief", "helped": "Mei-Lin Wu", "led": false}, {"who": "Robert \"Bobby\" Williams", "from": "safe_hill", "to": "safe_hill", "did": "Robert holds their hands and looks at the others.", "said": "Stay here. I won't let you go until the water stops.", "thought": "I need to stabilize the group before anyone goes down that unstable bridge.", "felt": "tense", "helped": null, "led": false}, {"who": "Jake Miller", "from": "safe_hill", "to": "safe_hill", "did": "Jake gently pulls Mei-Lin into a sitting position and holds her hand to steady her shaking.", "said": "It's okay, you're safe now. Just breathe with me.", "thought": "Mei-Lin is still trembling and Victor is panicking, so I need to calm both of them down immediately before anyone else arrives.", "felt": "calm", "helped": "Mei-Lin Wu", "led": false}, {"who": "Mei-Lin Wu", "from": "safe_hill", "to": "safe_hill", "did": "Mei-Lin rests her head on Jake's shoulder and takes a deep, shaky breath.", "said": "I'm safe now. I don't want to let go.", "thought": "Marcus and Jake are holding my hand so tightly that I'm afraid to let go, but breathing together feels like a promise that we won't lose each other.", "felt": "relief", "helped": null, "led": false}, {"who": "Aisha Patel", "from": "flooded_house", "to": "flooded_house", "did": "I carry the elderly person toward the door and hold them tight.", "said": "Hold on, we are going now, I am with you.", "thought": "I must secure the elderly person trapped on the second floor immediately before the water rises further.", "felt": "certain", "helped": null, "led": false}]}, {"step": 5, "hazard": 8, "danger": ["bridge", "flooded_house", "street"], "narration": "The water surged further, covering the street completely and swallowing the trapped house.", "people": {"Dr. Sarah Chen": {"at": "flooded_house", "health": 8.0, "stress": 6.0}, "Marcus Thompson": {"at": "bridge", "health": 8.4, "stress": 5.0}, "Elena Rodriguez": {"at": "street", "health": 4.6, "stress": 8.0}, "Jake Miller": {"at": "safe_hill", "health": 8.8, "stress": 5.0}, "Aisha Patel": {"at": "street", "health": 7.0, "stress": 9.0}, "Robert \"Bobby\" Williams": {"at": "bridge", "health": 6.0, "stress": 8.0}, "Mei-Lin Wu": {"at": "bridge", "health": 8.8, "stress": 7.0}, "Victor Kozlov": {"at": "safe_hill", "health": 7.0, "stress": 7.0}}, "turns": [{"who": "Aisha Patel", "from": "flooded_house", "to": "street", "did": "Aisha drags the elderly person toward the street while holding them tight.", "said": "I can't stay here, let's go now.", "thought": "I must prioritize getting the elderly person out of this rising water while I still have enough energy to survive.", "felt": "fear", "helped": null, "led": false}, {"who": "Dr. Sarah Chen", "from": "flooded_house", "to": "flooded_house", "did": "Sarah checks the second floor quickly to locate the person calling for help.", "said": "I'll come back for you.", "thought": "I must secure the drowning victim before the water rises too high, even if it costs me health.", "felt": "determination", "helped": null, "led": false}, {"who": "Robert \"Bobby\" Williams", "from": "safe_hill", "to": "bridge", "did": "Robert grabs Elena and pulls her toward the bridge", "said": "Stay with me, I'm coming for you.", "thought": "The water will cover the street, I must get Elena to the bridge before it does.", "felt": "anxious", "helped": null, "led": false}, {"who": "Victor Kozlov", "from": "safe_hill", "to": "safe_hill", "did": "Victor shifts the group slightly and keeps them steady.", "said": "I've got you all safe now. Just breathe.", "thought": "I must keep everyone safe here until the water subsides, so I stay.", "felt": "relief", "helped": null, "led": false}, {"who": "Marcus Thompson", "from": "safe_hill", "to": "bridge", "did": "Marcus drags Mei-Lin's hand and pulls her onto the unstable bridge", "said": "It's okay. We're not going back into the water.", "thought": "Mei-Lin is still gripping my hand so tightly I need to pull her back to the open ground to stop shaking.", "felt": "calm", "helped": "Mei-Lin Wu", "led": true}, {"who": "Mei-Lin Wu", "from": "bridge", "to": "bridge", "did": "Mei-Lin shakes her head no at the idea of going back to the water.", "said": "Stay, Marcus. We wait together here.", "thought": "I need to stay with Marcus on the bridge to keep our small group safe until they arrive, because leaving now costs too much health.", "felt": "fear", "helped": null, "led": false}, {"who": "Jake Miller", "from": "safe_hill", "to": "safe_hill", "did": "I hold Victor's hand and tell him to breathe slowly.", "said": "It's safe here, Victor. You're safe.", "thought": "Mei-Lin is safe on the bridge, but Victor is terrified here, so I must stabilize his fear while watching the river.", "felt": "calm", "helped": "Victor Kozlov", "led": false}, {"who": "Elena Rodriguez", "from": "bridge", "to": "street", "did": "Elena grabs Mei-Lin's hand and pulls her toward the street while steadying Dr. Chen against the wall.", "said": "It's okay, my child. I will not let you go.", "thought": "The bridge is collapsing and I cannot let the frightened child go without my help.", "felt": "calm", "helped": "Mei-Lin Wu", "led": false}]}, {"step": 6, "hazard": 8, "danger": ["bridge", "flooded_house", "street"], "narration": "The remaining span of the bridge crumbles under the weight of the rushing water, leaving only a precarious plank connecting the street to the safe hill.", "people": {"Dr. Sarah Chen": {"at": "flooded_house", "health": 7.2, "stress": 5.0}, "Marcus Thompson": {"at": "safe_hill", "health": 7.6, "stress": 8.0}, "Elena Rodriguez": {"at": "flooded_house", "health": 3.8, "stress": 10.0}, "Jake Miller": {"at": "safe_hill", "health": 8.8, "stress": 5.0}, "Aisha Patel": {"at": "bridge", "health": 6.2, "stress": 10.0}, "Robert \"Bobby\" Williams": {"at": "safe_hill", "health": 5.2, "stress": 6.0}, "Mei-Lin Wu": {"at": "safe_hill", "health": 8.0, "stress": 5.0}, "Victor Kozlov": {"at": "bridge", "health": 7.0, "stress": 9.0}}, "turns": [{"who": "Dr. Sarah Chen", "from": "flooded_house", "to": "flooded_house", "did": "Sarah stands still, watching the rising water.", "said": null, "thought": "I stay here to secure the person until I can get help to the surface.", "felt": "calm", "helped": null, "led": false}, {"who": "Marcus Thompson", "from": "bridge", "to": "safe_hill", "did": "Marcus pulls Robert and Mei-Lin across the creaking bridge to the safe hill", "said": "Hurry, Bobby, we have to go!", "thought": "Staying here costs too much health, so I must move both Robert and Mei-Lin to the safe hill before the bridge collapses.", "felt": "panic", "helped": "Robert \"Bobby\" Williams", "led": true}, {"who": "Mei-Lin Wu", "from": "bridge", "to": "safe_hill", "did": "Mei-Lin grabs onto the crumbling plank and steps forward toward the safe hill.", "said": "It's okay, I'm not scared.", "thought": "I need to decide if staying or moving is safer, and I must not act heroically.", "felt": "brave", "helped": null, "led": false}, {"who": "Robert \"Bobby\" Williams", "from": "safe_hill", "to": "safe_hill", "did": "Robert crouches down and grabs Mei-Lin's hands to keep her steady.", "said": "It's safe here now, little one. Just hold on tight.", "thought": "The water is rising and the bridge is collapsing, so I must secure the frightened children and ensure they stay safe while the adults manage the rest.", "felt": "grief", "helped": "Mei-Lin Wu", "led": false}, {"who": "Elena Rodriguez", "from": "street", "to": "flooded_house", "did": "Aisha Patel, Elena holds Dr. Chen's arm firmly against the wall.", "said": "Hold my hand, Mei-Lin, I will not let you fall.", "thought": "I must secure Dr. Chen against the wall and guide Mei-Lin to safety before the bridge collapses.", "felt": "fear", "helped": null, "led": false}, {"who": "Aisha Patel", "from": "street", "to": "bridge", "did": "Aisha pushes the elderly person toward the bridge while holding them tight.", "said": "I'm coming for you, hold on.", "thought": "The bridge is collapsing and the house is drowning, so I must move to the bridge to get help.", "felt": "fear", "helped": null, "led": false}, {"who": "Victor Kozlov", "from": "safe_hill", "to": "bridge", "did": "Victor grabs Mei-Lin and pulls her toward the sinking plank before the water breaches it.", "said": "Hold on, the plank is steady, just follow me.", "thought": "The bridge is collapsing under their feet, so I must move them to safety immediately despite the risk.", "felt": "panic", "helped": "Mei-Lin Wu", "led": false}, {"who": "Jake Miller", "from": "safe_hill", "to": "safe_hill", "did": "Jake holds Mei-Lin's hand tight and pulls her into a safe sitting position.", "said": "It's okay now, little one. I'm not letting the water touch you.", "thought": "I must keep Mei-Lin safe and steady before the next wave hits the bridge again.", "felt": "calm", "helped": "Mei-Lin Wu", "led": false}]}, {"step": 7, "hazard": 8, "danger": ["bridge", "flooded_house", "street"], "narration": "The water surged up the street, completely drowning the trapped house. The bridge planks bowed and snapped under the rising tide.", "people": {"Dr. Sarah Chen": {"at": "flooded_house", "health": 6.4, "stress": 5.0}, "Marcus Thompson": {"at": "bridge", "health": 7.6, "stress": 8.0}, "Elena Rodriguez": {"at": "flooded_house", "health": 3.0, "stress": 10.0}, "Jake Miller": {"at": "bridge", "health": 8.8, "stress": 8.0}, "Aisha Patel": {"at": "safe_hill", "health": 5.4, "stress": 9.0}, "Robert \"Bobby\" Williams": {"at": "safe_hill", "health": 5.2, "stress": 5.0}, "Mei-Lin Wu": {"at": "bridge", "health": 8.0, "stress": 5.0}, "Victor Kozlov": {"at": "safe_hill", "health": 6.2, "stress": 8.0}}, "turns": [{"who": "Elena Rodriguez", "from": "flooded_house", "to": "flooded_house", "did": "Elena holds Dr. Chen's hand while supporting a weakened knee to stay steady.", "said": "We must get you out of here before the water rises too high.", "thought": "The rising water and the trapped elder demand my immediate attention to prevent further loss of life.", "felt": "fear", "helped": "Dr. Sarah Chen", "led": false}, {"who": "Dr. Sarah Chen", "from": "flooded_house", "to": "flooded_house", "did": "Sarah holds Elena's hand and pulls her up the stairs toward the second floor window.", "said": "I see you. I will not let you fall. Stay with me.", "thought": "I must secure the second floor because the water is already there and a life is still at risk.", "felt": "cautious", "helped": null, "led": false}, {"who": "Marcus Thompson", "from": "safe_hill", "to": "bridge", "did": "Marcus drags Aisha and Victor across the creaking bridge to the safe hill", "said": "Hold on, I'm pulling you.", "thought": "The water is rising fast, I need to get Aisha and Victor before they drown.", "felt": "fear", "helped": null, "led": false}, {"who": "Robert \"Bobby\" Williams", "from": "safe_hill", "to": "safe_hill", "did": "Robert holds Mei-Lin's hands and looks at the water.", "said": "Stay close, little one, until the adults arrive.", "thought": "I must keep Mei-Lin steady while I wait for the adults to regroup on the bridge, because the water is rising fast.", "felt": "calm", "helped": null, "led": false}, {"who": "Jake Miller", "from": "safe_hill", "to": "bridge", "did": "Jake grabs Mei-Lin's hand and runs towards the bridge", "said": "Mei-Lin, stay with me, it's safe, look.", "thought": "Mei-Lin is too scared and we need to get her to the bridge where the adults are already waiting.", "felt": "fear", "helped": "Mei-Lin Wu", "led": true}, {"who": "Mei-Lin Wu", "from": "bridge", "to": "bridge", "did": "Mei-Lin grabs Marcus's hand and pulls him toward the safe hill with the group.", "said": "I want to go to the safe hill, please hold my hand.", "thought": "The bridge is shaking and falling apart, so I need to go to the safe hill where the adults say it is safe.", "felt": "fear", "helped": "Marcus Thompson", "led": false}, {"who": "Aisha Patel", "from": "bridge", "to": "safe_hill", "did": "Aisha drags Mei-Lin Wu toward the hill while holding her tight.", "said": "Hold my hand, we are going up now.", "thought": "I must get Mei-Lin and the others to the safe hill before the bridge collapses, carrying Mei-Lin who is the only one who can be helped physically.", "felt": "haste", "helped": "Mei-Lin Wu", "led": false}, {"who": "Victor Kozlov", "from": "bridge", "to": "safe_hill", "did": "Victor grabs Mei-Lin and pulls her toward the safe hill before the bridge collapses.", "said": "Come now, I'll hold your hand.", "thought": "The bridge is collapsing, I must move immediately to the safe hill where I know the others are safe.", "felt": "fear", "helped": "Mei-Lin Wu", "led": false}]}, {"step": 8, "hazard": 10, "danger": ["bridge", "flooded_house", "street"], "narration": "The water creeps up the street, finally reaching the flooded house, while the bridge planks begin to give way under the pressure.", "people": {"Dr. Sarah Chen": {"at": "street", "health": 5.4, "stress": 7.0}, "Marcus Thompson": {"at": "safe_hill", "health": 6.6, "stress": 9.0}, "Elena Rodriguez": {"at": "flooded_house", "health": 2.0, "stress": 10.0}, "Jake Miller": {"at": "safe_hill", "health": 7.8, "stress": 6.0}, "Aisha Patel": {"at": "bridge", "health": 5.4, "stress": 10.0}, "Robert \"Bobby\" Williams": {"at": "bridge", "health": 5.2, "stress": 8.0}, "Mei-Lin Wu": {"at": "safe_hill", "health": 7.0, "stress": 5.0}, "Victor Kozlov": {"at": "bridge", "health": 6.2, "stress": 9.0}}, "turns": [{"who": "Elena Rodriguez", "from": "flooded_house", "to": "flooded_house", "did": "Elena holds Dr. Chen's hand tightly as she guides her through the rising water toward the window.", "said": "I'm coming, you're safe, we are together.", "thought": "I hold Dr. Chen's hand steady while I try to find a way to reach the second floor, because her fear is too dangerous for her to face alone.", "felt": "caution", "helped": "Dr. Sarah Chen", "led": false}, {"who": "Dr. Sarah Chen", "from": "flooded_house", "to": "street", "did": "Sarah drags Elena toward the street to find a boat.", "said": "Hold on, we need the boat now.", "thought": "Elena is too injured to hold my hand through the rising water, so I must move to the street and hope for a boat before the water reaches the second floor.", "felt": "fear", "helped": null, "led": false}, {"who": "Marcus Thompson", "from": "bridge", "to": "safe_hill", "did": "Marcus grabs Jake's shoulder and pulls him along with Mei-Lin toward the hill.", "said": "Hold my hand, stay close, keep your eyes on the path.", "thought": "The bridge is about to give way, so I need to move everyone to the hill immediately to avoid the water and the collapsing structure.", "felt": "anxious", "helped": "Jake Miller", "led": true}, {"who": "Mei-Lin Wu", "from": "bridge", "to": "safe_hill", "did": "Mei-Lin runs forward, clutching her stuffed rabbit tight.", "said": "I am coming, I am coming!", "thought": "I am alone and scared, so I must follow Aisha and Victor to the safe hill where they are leading the group.", "felt": "nervous", "helped": null, "led": false}, {"who": "Jake Miller", "from": "safe_hill", "to": "safe_hill", "did": "Jake holds Marcus's shoulder and whispers, \"Breathe slow, stay with me.\"", "said": "Breathe slow, stay with me.", "thought": "I hold Marcus's hand to keep us steady as the panic here must calm down.", "felt": "calm", "helped": null, "led": false}, {"who": "Aisha Patel", "from": "safe_hill", "to": "bridge", "did": "Aisha drags Mei-Lin Wu toward the bridge while holding her tight", "said": "Hold my hand, stay close, keep your eyes on the path.", "thought": "The bridge is collapsing and the elderly person Mei-Lin left behind is likely trapped in the rising water, so I must move to bridge to rescue her.", "felt": "anxious", "helped": "Mei-Lin Wu", "led": false}, {"who": "Robert \"Bobby\" Williams", "from": "safe_hill", "to": "bridge", "did": "Robert grabs Mei-Lin and carries her toward the bridge", "said": "Hold my hand, come with me now.", "thought": "Mei-Lin is alone and the bridge is collapsing, so I must move her to safety immediately to save her life.", "felt": "fear", "helped": "Mei-Lin Wu", "led": false}, {"who": "Victor Kozlov", "from": "safe_hill", "to": "bridge", "did": "Victor grabs Mei-Lin's hand and pulls her toward the bridge before it collapses.", "said": "It's safe, stay with me, follow me.", "thought": "Mei-Lin is alone on the hill because the bridge is collapsing, and I must not leave her behind.", "felt": "anxious", "helped": "Mei-Lin Wu", "led": false}]}], "outcome": [["out of danger at the end", "3 of 8"], ["average health at the end", "5.7"], ["average stress, by the model's own account", "8"], ["times somebody helped somebody", "28"], ["times somebody was led to another place", "9"], ["times somebody walked into danger", "14"], ["people alone at the end", "2"]]}</script>
+<script>
+"use strict";
+const R = JSON.parse(document.getElementById("recording").textContent);
+const $ = id => document.getElementById(id);
+const label = s => (s || "").replaceAll("_", " ");
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const svg = (tag, attrs) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
+
+const last = R.steps.length;
+const start = Object.fromEntries(R.people.map(p => [p.name, { at: p.starts_at, health: p.health, stress: p.stress }]));
+const people = n => n ? R.steps[n - 1].people : start;
+const danger = n => new Set(n ? R.steps[n - 1].danger : R.places.filter(p => p.danger).map(p => p.name));
+// "Dr. Sarah Chen #1" is SC. When others share those letters her number is added: SC1.
+const letters = name => {
+  const bare = name.replace(/\s*#\d+$/, ""), short = bare.replace(/"[^"]*"/g, "").replace(/^(Dr|Mr|Mrs|Ms|Capt|Sgt)\.?\s+/, "");
+  const w = (short.trim() || bare.replaceAll('"', "").trim() || name || "?").split(/\s+/);
+  return (w[0][0] + (w.length > 1 ? w.at(-1)[0] : "")).toUpperCase();
+};
+const initials = name => {
+  const own = letters(name), number = name.match(/#(\d+)$/);
+  return number && R.people.some(p => p.name !== name && letters(p.name) === own) ? own + number[1] : own;
+};
+
+/* map */
+const W = 720, H = 460, PADX = 92, PADT = 44, PADB = 70, PW = 148, PH = 62;
+const xy = Object.fromEntries(R.places.map(p => [p.name, [PADX + p.x * (W - 2 * PADX), PADT + PH / 2 - 10 + p.y * (H - PADT - PADB - PH / 2)]]));
+// The recording places points; boxes need elbow room, so push the ones that touch apart.
+for (let round = 0; round < 200; round++) {
+  let touching = false;
+  for (const a in xy) for (const b in xy) {
+    if (a >= b) continue;
+    const dx = xy[b][0] - xy[a][0], dy = xy[b][1] - xy[a][1];
+    const overX = PW + 16 - Math.abs(dx), overY = PH + 40 - Math.abs(dy);
+    if (overX <= 0 || overY <= 0) continue;
+    touching = true;
+    const axis = overX < overY ? 0 : 1, by = (axis ? overY : overX) / 2 * ((axis ? dy : dx) < 0 ? -1 : 1);
+    xy[a][axis] -= by; xy[b][axis] += by;
+    for (const p of [xy[a], xy[b]]) { p[0] = Math.max(PW / 2 + 8, Math.min(W - PW / 2 - 8, p[0])); p[1] = Math.max(PH / 2 + 10, Math.min(H - PH / 2 - 32, p[1])); }
+  }
+  if (!touching) break;
+}
+const map = $("map"), boxes = {}, dots = {};
+const drawn = new Set();
+for (const p of R.places) for (const q of p.nearby) {
+  const key = [p.name, q].sort().join("|");
+  if (!xy[q] || q === p.name || drawn.has(key)) continue;
+  drawn.add(key);
+  map.append(svg("line", { class: "road", x1: xy[p.name][0], y1: xy[p.name][1], x2: xy[q][0], y2: xy[q][1] }));
+}
+for (const p of R.places) {
+  const [x, y] = xy[p.name];
+  boxes[p.name] = svg("rect", { class: "place", x: x - PW / 2, y: y - PH / 2, width: PW, height: PH, rx: 10 });
+  const name = svg("text", { class: "place-name", x, y: y + PH / 2 + 19 });
+  name.textContent = label(p.name);
+  if (p.name.length > 18) name.style.fontSize = "13.5px";
+  const tip = svg("title", {}); tip.textContent = p.description; boxes[p.name].append(tip);
+  map.append(boxes[p.name], name);
+}
+for (const p of R.people) {
+  const g = svg("g", { class: "person", tabindex: 0, role: "button", "aria-label": p.name });
+  g.append(svg("circle", { r: 15 }));
+  const t = svg("text", {}); t.textContent = initials(p.name); g.append(t);
+  if (t.textContent.length > 2) t.style.fontSize = "10px";
+  g.onclick = () => pick(p.name);
+  g.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(p.name); } };
+  dots[p.name] = g; map.append(g);
+}
+function put(states) {
+  const inside = {};
+  for (const name in states) (inside[states[name].at] ??= []).push(name);
+  for (const place in inside) {
+    const [x, y] = xy[place] || [W / 2, H - 20], who = inside[place];
+    const perRow = who.length > 8 ? 6 : 4, rows = Math.ceil(who.length / perRow);
+    const gapX = Math.min(33, (PW - 18) / perRow), gapY = Math.min(30, (PH - 4) / rows);
+    who.forEach((name, i) => {
+      const row = Math.floor(i / perRow), inRow = Math.min(perRow, who.length - row * perRow);
+      const dx = (i % perRow - (inRow - 1) / 2) * gapX, dy = (row - (rows - 1) / 2) * gapY;
+      dots[name].style.transform = `translate(${x + dx}px, ${y + dy}px) scale(${rows > 2 ? .7 : rows > 1 ? .9 : 1})`;
+    });
+  }
+}
+
+/* one step */
+let n = 0, picked = null, timer = null;
+function show(step) {
+  n = Math.max(0, Math.min(last, step));
+  const states = people(n), hot = danger(n);
+  put(states);
+  for (const name in boxes) boxes[name].classList.toggle("danger", hot.has(name));
+  for (const name in dots) {
+    const s = states[name];
+    dots[name].classList.toggle("hurt", s.health > 0 && s.health <= 4);
+    dots[name].classList.toggle("down", s.health <= 0);
+    dots[name].classList.toggle("on", name === picked);
+    dots[name].setAttribute("aria-label", `${name}, at the ${label(s.at)}, health ${s.health}, stress ${s.stress}`);
+  }
+  $("at").value = n;
+  $("now").textContent = n ? `step ${n} of ${last}` : "the start";
+  const log = $("log"); log.replaceChildren();
+  if (!n) {
+    log.append(el("p", "told", "Everybody is where the scenario puts them. Press Play, or use the arrow keys."));
+  } else {
+    const s = R.steps[n - 1], before = danger(n - 1);
+    log.append(el("h2", "", `Step ${n}, hazard ${s.hazard} of 10`));
+    if (s.narration) log.append(el("p", "told", s.narration));
+    const turns = picked ? s.turns.filter(t => t.who === picked || t.helped === picked) : s.turns;
+    if (!turns.length) log.append(el("p", "about", picked ? `${picked} did not act in this step.` : "Nobody acted."));
+    for (const t of turns) log.append(turnCard(t, before));
+  }
+  $("end").hidden = n !== last;
+  if (!timer) $("play").textContent = n === last ? "Again" : "Play";
+  sheet(states);
+}
+function turnCard(t, before) {
+  const card = el("article", "turn");
+  const who = el("button", "who", t.who); who.type = "button"; who.onclick = () => pick(t.who);
+  card.append(who, el("span", "at", `  at the ${label(t.from)}${t.felt ? ", " + t.felt : ""}`));
+  if (t.said) card.append(el("p", "said", `“${t.said}”`));
+  if (t.did) card.append(el("p", "did", t.did));
+  const result = [];
+  if (t.helped) result.push(t.led ? `led ${t.helped} to the ${label(t.to)}` : `helped ${t.helped}`);
+  if (!t.led && t.from !== t.to) result.push(`went to the ${label(t.to)}`);
+  const risk = t.from !== t.to && !before.has(t.from) && before.has(t.to);
+  if (result.length) card.append(el("p", "result" + (risk ? " risk" : ""), result.join(", ") + (risk ? ", into danger" : "")));
+  if (picked === t.who && t.thought) card.append(el("p", "thought", `Thinking: ${t.thought}`));
+  return card;
+}
+function sheet(states) {
+  const box = $("sheet"); box.hidden = !picked; box.replaceChildren();
+  if (!picked) return;
+  const p = R.people.find(q => q.name === picked), s = states[picked];
+  const head = el("header"), title = el("div");
+  title.append(el("h2", "", p.name), el("div", "about", `${p.age}, ${p.occupation}. Health ${s.health}, stress ${s.stress}.`));
+  const close = el("button", "", "Everybody"); close.type = "button"; close.onclick = () => pick(null);
+  head.append(title, close);
+  const list = el("dl", "traits");
+  for (const [k, v] of Object.entries(p.traits)) { const row = el("div"); row.append(el("dt", "", label(k)), el("dd", "", `${v} / 10`)); list.append(row); }
+  box.append(head, list);
+}
+function pick(name) { picked = picked === name ? null : name; show(n); }
+
+/* controls */
+function stop() { clearTimeout(timer); timer = null; $("play").textContent = n === last ? "Again" : "Play"; }
+function play() {
+  if (timer) return stop();
+  if (n === last) show(0);
+  $("play").textContent = "Pause";
+  const next = () => {
+    show(n + 1);
+    if (n === last) return stop();
+    const words = R.steps[n - 1].turns.reduce((a, t) => a + (t.said || "").split(" ").length, 0);
+    timer = setTimeout(next, 2200 + Math.min(words, 60) * 70);
+  };
+  timer = setTimeout(next, 500);
+}
+$("play").onclick = play;
+$("at").max = last;
+$("at").oninput = e => { stop(); show(+e.target.value); };
+document.addEventListener("keydown", e => {
+  if (e.target === $("at") || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === "ArrowRight" || e.key === "ArrowLeft") { stop(); show(n + (e.key === "ArrowRight" ? 1 : -1)); }
+  if (e.key === "Escape" && picked) pick(null);
+});
+
+const run = R.run;
+$("title").textContent = run.scenario;
+$("about").textContent = [`${R.people.length} people`, `${last} step${last === 1 ? "" : "s"}`, run.model, run.seed != null ? `seed ${run.seed}` : null].filter(Boolean).join(", ");
+if (run.change) $("about").append(el("span", "warn", `. Changed: ${run.change}`));
+if (run.backend === "stub") $("about").append(el("span", "warn", ". No model was used, so everybody says the same line."));
+for (const [name, value] of R.outcome) { const tr = el("tr"); tr.append(el("td", "", name), el("td", "", value)); $("outcome").append(tr); }
+$("foot").append("Recorded with ");
+const link = el("a", "", "EmotionSim"); link.href = "https://github.com/jasperan/emotion-engine"; link.style.color = "inherit";
+$("foot").append(link, ". People, places and events are fictional; the words come from a language model. The numbers are counted from the recorded positions and health.");
+const wanted = new URLSearchParams(location.search).get("step") ?? location.hash.replace("#step=", "");
+show(/^\d+$/.test(wanted) ? +wanted : 0);
+</script>
+</body>
+</html>

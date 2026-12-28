@@ -7,7 +7,7 @@
   "change": null,
   "backend": "ollama",
   "model": "qwen3.5-4b-iq3",
-  "seconds": 447.0,
+  "seconds": 412.2,
   "failed_turns": 0
  },
  "hazard": 2,
@@ -239,130 +239,130 @@
  "steps": [
   {
    "step": 1,
-   "hazard": 3,
+   "hazard": 4,
    "danger": [
     "bridge",
     "flooded_house",
     "street"
    ],
-   "narration": "The water rises rapidly, turning the street into a dangerous river and washing over the base of the bridge.",
+   "narration": "The rising water has now submerged the street, cutting off the path between the street and the shelter.",
    "people": {
     "Dr. Sarah Chen": {
-     "at": "rooftop",
+     "at": "street",
      "health": 10.0,
-     "stress": 3.0
+     "stress": 4.0
     },
     "Marcus Thompson": {
-     "at": "shelter",
-     "health": 9.7,
-     "stress": 5.0
+     "at": "bridge",
+     "health": 9.6,
+     "stress": 8.0
     },
     "Elena Rodriguez": {
      "at": "rooftop",
-     "health": 6.5,
+     "health": 6.0,
      "stress": 3.0
     },
     "Jake Miller": {
-     "at": "shelter",
-     "health": 10.0,
-     "stress": 7.0
-    },
-    "Aisha Patel": {
-     "at": "shelter",
-     "health": 9.5,
-     "stress": 5.0
-    },
-    "Robert \"Bobby\" Williams": {
      "at": "street",
-     "health": 6.7,
-     "stress": 5.0
-    },
-    "Mei-Lin Wu": {
-     "at": "shelter",
      "health": 10.0,
      "stress": 8.0
+    },
+    "Aisha Patel": {
+     "at": "rooftop",
+     "health": 9.0,
+     "stress": 3.0
+    },
+    "Robert \"Bobby\" Williams": {
+     "at": "bridge",
+     "health": 6.6,
+     "stress": 6.0
+    },
+    "Mei-Lin Wu": {
+     "at": "street",
+     "health": 10.0,
+     "stress": 9.0
     },
     "Victor Kozlov": {
      "at": "safe_hill",
-     "health": 7.7,
-     "stress": 8.0
+     "health": 7.6,
+     "stress": 9.0
     }
    },
    "turns": [
     {
-     "who": "Dr. Sarah Chen",
+     "who": "Elena Rodriguez",
      "from": "shelter",
      "to": "rooftop",
-     "did": "Sarah grabs Mei-Lin's hand and leads her to the rooftop.",
-     "said": "Mei-Lin, look at me. We are safe here.",
-     "thought": "I need to secure the terrified Mei-Lin and Jake on the safe rooftop before the water cuts off the street.",
-     "felt": "calm",
+     "did": "Elena carefully lifts Mei-Lin's hand and guides her toward the safe rooftop shelter.",
+     "said": "You are safe now. Hold my hand tight.",
+     "thought": "I must secure the frightened Mei-Lin first before we risk anything else.",
+     "felt": "determined",
      "helped": null,
      "led": false
     },
     {
-     "who": "Elena Rodriguez",
+     "who": "Dr. Sarah Chen",
      "from": "shelter",
-     "to": "rooftop",
-     "did": "Elena grabs Mei-Lin's hand and leads her to the roof",
-     "said": "We are safe here. Just hold my hand.",
-     "thought": "Mei-Lin is too scared and I must keep her safe from the rising water.",
-     "felt": "careful",
+     "to": "street",
+     "did": "I grab Aisha's hand and lead us toward the street to secure the perimeter.",
+     "said": "We move now. Stay close.",
+     "thought": "I must keep the group moving and calm while we secure the immediate perimeter.",
+     "felt": "focused",
      "helped": null,
      "led": false
     },
     {
      "who": "Aisha Patel",
      "from": "shelter",
-     "to": "shelter",
-     "did": "Aisha remains still to gather her thoughts and calm her anxiety.",
-     "said": "I am okay. I am here for you.",
-     "thought": "I must stabilize my own calm before I can effectively guide the frightened Mei-Lin to safety, so I stay here and observe.",
-     "felt": "anxious",
+     "to": "rooftop",
+     "did": "Aisha moves the terrified Mei-Lin to safety on the rooftop.",
+     "said": "I'm here, hold on tight, we move now.",
+     "thought": "I must secure the injured Mei-Lin before she panics further, as the water is still cutting off escape routes.",
+     "felt": "cautious",
      "helped": null,
      "led": false
     },
     {
      "who": "Marcus Thompson",
      "from": "street",
-     "to": "shelter",
-     "did": "Marcus grabs Bobby's shoulder and points toward the shelter.",
-     "said": "Come on, Bobby, the water's climbing fast.",
-     "thought": "The water's rising too fast to risk crossing the bridge, so I'm taking the safe route to the shelter.",
-     "felt": "cautious",
+     "to": "bridge",
+     "did": "Marcus grabs Victor's arm and pulls him toward the shaky bridge",
+     "said": "Move, Victor, we go now!",
+     "thought": "I need to move fast before the water swells further, risking the bridge to save Victor who is terrified.",
+     "felt": "anxious",
      "helped": null,
      "led": false
     },
     {
      "who": "Robert \"Bobby\" Williams",
      "from": "street",
+     "to": "bridge",
+     "did": "Robert grabs them both and steps into the floodwater, pulling them along.",
+     "said": "Hold my hand tight. Move. Stay close.",
+     "thought": "I move to the bridge to rescue the frightened men because the rising water makes the house below too dangerous.",
+     "felt": "calm",
+     "helped": null,
+     "led": false
+    },
+    {
+     "who": "Mei-Lin Wu",
+     "from": "rooftop",
      "to": "street",
-     "did": "Bobby holds his breath and watches the water level climb.",
-     "said": null,
-     "thought": "I must get to the bridge to save Victor, but the rising water makes it too risky right now.",
-     "felt": "alert",
+     "did": "Mei-Lin moves towards the street with her stuffed rabbit.",
+     "said": "I'll be here with you, don't be scared.",
+     "thought": "I want to save the scared child, so I will move to the street where the child is.",
+     "felt": "scared",
      "helped": null,
      "led": false
     },
     {
      "who": "Jake Miller",
      "from": "rooftop",
-     "to": "shelter",
-     "did": "Jake holds Mei-Lin's hand tightly and guides her toward the shelter.",
-     "said": "Mei-Lin, look at me. I am here with you.",
-     "thought": "Mei-Lin is too scared to stay still, so I must calm her down by holding her hand immediately.",
-     "felt": "calm",
-     "helped": "Mei-Lin Wu",
-     "led": true
-    },
-    {
-     "who": "Mei-Lin Wu",
-     "from": "shelter",
-     "to": "shelter",
-     "did": "Mei-Lin holds Jake's hand tighter and shouts, 'The street! We must go!'",
-     "said": "The street! We must go!",
-     "thought": "I am scared but Jake is holding my hand and Dr. Sarah is telling us we are safe, so I will listen to them.",
-     "felt": "scared",
+     "to": "street",
+     "did": "Jake grabs the child's hand and runs across the water to the street",
+     "said": "Hold my hand, we move now to safety.",
+     "thought": "The child is scared and I need to get him to safety, even though it costs health.",
+     "felt": "panic",
      "helped": null,
      "led": false
     },
@@ -370,10 +370,10 @@
      "who": "Victor Kozlov",
      "from": "bridge",
      "to": "safe_hill",
-     "did": "Victor climbs frantically to the stable hill as the bridge groans under his weight.",
-     "said": "It's over.",
-     "thought": "I must escape this collapsing bridge before it takes me down.",
-     "felt": "fear",
+     "did": "Victor takes a deep breath, steadies his hands, and walks quickly toward the safe hill.",
+     "said": "We're going, stay close, the bridge breaks.",
+     "thought": "I must move immediately to the safe hill, as the bridge is collapsing and the water is rising, cutting off our escape.",
+     "felt": "determined",
      "helped": null,
      "led": false
     }
@@ -381,130 +381,130 @@
   },
   {
    "step": 2,
-   "hazard": 5,
+   "hazard": 6,
    "danger": [
     "bridge",
     "flooded_house",
     "street"
    ],
-   "narration": "The rising water has swallowed the bridge and the house, leaving the street just submerged ankle-deep.",
+   "narration": "The street is now fully submerged, and the bridge has begun to wash away.",
    "people": {
     "Dr. Sarah Chen": {
-     "at": "shelter",
-     "health": 10.0,
-     "stress": 5.0
+     "at": "rooftop",
+     "health": 9.4,
+     "stress": 2.0
     },
     "Marcus Thompson": {
-     "at": "shelter",
-     "health": 10.0,
-     "stress": 6.0
-    },
-    "Elena Rodriguez": {
-     "at": "shelter",
-     "health": 6.5,
-     "stress": 6.0
-    },
-    "Jake Miller": {
-     "at": "street",
-     "health": 10.0,
+     "at": "safe_hill",
+     "health": 9.0,
      "stress": 8.0
     },
+    "Elena Rodriguez": {
+     "at": "rooftop",
+     "health": 6.0,
+     "stress": 3.0
+    },
+    "Jake Miller": {
+     "at": "bridge",
+     "health": 9.4,
+     "stress": 7.0
+    },
     "Aisha Patel": {
-     "at": "shelter",
-     "health": 10.0,
-     "stress": 6.0
+     "at": "street",
+     "health": 9.0,
+     "stress": 4.0
     },
     "Robert \"Bobby\" Williams": {
-     "at": "shelter",
-     "health": 6.2,
-     "stress": 6.0
+     "at": "safe_hill",
+     "health": 6.0,
+     "stress": 8.0
     },
     "Mei-Lin Wu": {
-     "at": "street",
-     "health": 10.0,
-     "stress": 5.0
+     "at": "bridge",
+     "health": 9.4,
+     "stress": 9.0
     },
     "Victor Kozlov": {
      "at": "safe_hill",
-     "health": 7.7,
-     "stress": 9.0
+     "health": 7.6,
+     "stress": 7.0
     }
    },
    "turns": [
     {
+     "who": "Jake Miller",
+     "from": "street",
+     "to": "bridge",
+     "did": "Jake grabs Mei-Lin's hand and pushes through the waist-deep water toward the bridge.",
+     "said": "Hold on tight, we make it.",
+     "thought": "I must get to the bridge before the water cuts us off, dragging Mei-Lin with me.",
+     "felt": "fear",
+     "helped": "Mei-Lin Wu",
+     "led": true
+    },
+    {
+     "who": "Mei-Lin Wu",
+     "from": "bridge",
+     "to": "bridge",
+     "did": "Mei-Lin holds Jake's hand tightly and wobbles but keeps moving across the breaking bridge.",
+     "said": "I'm scared, but we keep going!",
+     "thought": "The bridge is breaking under us and I am scared, so I must hold on to Jake and move to the hill where the children can run.",
+     "felt": "afraid",
+     "helped": null,
+     "led": false
+    },
+    {
      "who": "Dr. Sarah Chen",
-     "from": "rooftop",
-     "to": "shelter",
-     "did": "Sarah grabs Jake's arm and leads him to safety at the shelter",
-     "said": "I'm here. We're safe. Stay with me.",
-     "thought": "I need to stabilize the group at the shelter before the water cuts off all escape routes.",
+     "from": "street",
+     "to": "rooftop",
+     "did": "Sarah leads the path toward the rooftop safety.",
+     "said": "We move now, the water is rising.",
+     "thought": "I must assess the immediate threat while I still have the energy to act.",
      "felt": "calm",
+     "helped": null,
+     "led": false
+    },
+    {
+     "who": "Marcus Thompson",
+     "from": "bridge",
+     "to": "safe_hill",
+     "did": "Marcus grabs Jake's arm and drags him toward the hill",
+     "said": "Jake, hold on, I'm pulling you to safety!",
+     "thought": "I must get them to safety on the hill before this bridge collapses and we all drown.",
+     "felt": "panic",
+     "helped": "Jake Miller",
+     "led": false
+    },
+    {
+     "who": "Robert \"Bobby\" Williams",
+     "from": "bridge",
+     "to": "safe_hill",
+     "did": "Robert grabs Jake and Mei-Lin and pulls them both up the bank to safety.",
+     "said": "Okay, deep breaths, we are moving now to the solid ground.",
+     "thought": "The bridge will give way and I need to get these two out of this flood before it collapses, which means I must move to the safe hill immediately despite the risk.",
+     "felt": "anxious",
+     "helped": "Jake Miller",
+     "led": false
+    },
+    {
+     "who": "Aisha Patel",
+     "from": "rooftop",
+     "to": "street",
+     "did": "Aisha moves to the street",
+     "said": "Come, we go to the bridge.",
+     "thought": "The child is visible and scared from the bridge, so I must move there despite the risk to save them.",
+     "felt": "cautious",
      "helped": null,
      "led": false
     },
     {
      "who": "Elena Rodriguez",
      "from": "rooftop",
-     "to": "shelter",
-     "did": "Elena grabs Mei-Lin's hand and leads her to the shelter",
-     "said": "Stay here! It's safe, and I won't let the water take us.",
-     "thought": "I must keep the children together and lead them away from the rising water, as Mei-Lin is not here.",
-     "felt": "determined",
-     "helped": null,
-     "led": false
-    },
-    {
-     "who": "Marcus Thompson",
-     "from": "shelter",
-     "to": "shelter",
-     "did": "I grab Mei-Lin's hand and pull her closer to me.",
-     "said": "Shhh, it's okay, we are here now.",
-     "thought": "I need to stabilize these scared people before the water comes back for them.",
-     "felt": "anxious",
-     "helped": "Mei-Lin Wu",
-     "led": false
-    },
-    {
-     "who": "Jake Miller",
-     "from": "shelter",
-     "to": "street",
-     "did": "Jake grabs Mei-Lin's hand and tugs her toward the dry pavement.",
-     "said": "It's okay, we are going now, hold on tight.",
-     "thought": "Mei-Lin is trembling and scared, so I need to get her away from the crowd and to safety immediately.",
-     "felt": "anxious",
-     "helped": "Mei-Lin Wu",
-     "led": true
-    },
-    {
-     "who": "Aisha Patel",
-     "from": "shelter",
-     "to": "shelter",
-     "did": "Aisha remains still to gather her thoughts and calm her anxiety.",
-     "said": null,
-     "thought": "The street is too dangerous right now, and my anxiety is too high to leave the shelter.",
-     "felt": "anxious",
-     "helped": null,
-     "led": false
-    },
-    {
-     "who": "Mei-Lin Wu",
-     "from": "street",
-     "to": "street",
-     "did": "Mei-Lin turns around and pulls Jake's hand toward the dry pavement near the shelter.",
-     "said": "We go back, it's too dangerous here.",
-     "thought": "The water is too deep now and the bridge is broken, so I must turn back to the shelter where the others are safe.",
-     "felt": "relief",
-     "helped": null,
-     "led": false
-    },
-    {
-     "who": "Robert \"Bobby\" Williams",
-     "from": "street",
-     "to": "shelter",
-     "did": "Robert, I run toward the shelter.",
-     "said": "Hold your breath, we are coming.",
-     "thought": "The water is rising and Victor is not where I planned, so I need to move to the shelter where the others are already safe.",
-     "felt": "anxious",
+     "to": "rooftop",
+     "did": "Elena sits firmly on the edge of the roof and rests her hands on the metal railing.",
+     "said": "The storm is here, we stay together until the water stops rising.",
+     "thought": "I must stay on the rooftop to keep the doctor and others calm while the storm rages.",
+     "felt": "calm",
      "helped": null,
      "led": false
     },
@@ -512,152 +512,152 @@
      "who": "Victor Kozlov",
      "from": "safe_hill",
      "to": "safe_hill",
-     "did": "Victor lies completely still on the grass.",
-     "said": null,
-     "thought": "I must keep my plan to stay flat and conserve energy until the storm passes.",
-     "felt": "caution",
-     "helped": null,
+     "did": "Victor holds Marcus's shoulder to steady him.",
+     "said": "Breathe, Marcus. We are safe up here.",
+     "thought": "Stabilize the group on this safe ground before the bridge collapses.",
+     "felt": "calm",
+     "helped": "Marcus Thompson",
      "led": false
     }
    ]
   },
   {
    "step": 3,
-   "hazard": 7,
+   "hazard": 6,
    "danger": [
     "bridge",
     "flooded_house",
     "street"
    ],
-   "narration": "Debris and rising water wash over the bridge while the water inside the house surges upward.",
+   "narration": "The bridge has collapsed into the rushing water, severing the last route to safety.",
    "people": {
     "Dr. Sarah Chen": {
      "at": "street",
-     "health": 10.0,
-     "stress": 7.0
+     "health": 9.4,
+     "stress": 3.0
     },
     "Marcus Thompson": {
-     "at": "shelter",
-     "health": 10.0,
-     "stress": 6.0
+     "at": "bridge",
+     "health": 9.0,
+     "stress": 8.0
     },
     "Elena Rodriguez": {
-     "at": "shelter",
-     "health": 7.0,
+     "at": "street",
+     "health": 6.0,
      "stress": 5.0
     },
     "Jake Miller": {
-     "at": "rooftop",
-     "health": 9.3,
-     "stress": 9.0
+     "at": "safe_hill",
+     "health": 8.8,
+     "stress": 5.0
     },
     "Aisha Patel": {
-     "at": "street",
-     "health": 10.0,
-     "stress": 7.0
+     "at": "flooded_house",
+     "health": 8.4,
+     "stress": 6.0
     },
     "Robert \"Bobby\" Williams": {
-     "at": "shelter",
-     "health": 6.7,
+     "at": "safe_hill",
+     "health": 6.0,
      "stress": 6.0
     },
     "Mei-Lin Wu": {
-     "at": "rooftop",
-     "health": 9.3,
-     "stress": 5.0
+     "at": "safe_hill",
+     "health": 8.8,
+     "stress": 8.0
     },
     "Victor Kozlov": {
-     "at": "safe_hill",
-     "health": 7.7,
-     "stress": 9.0
+     "at": "bridge",
+     "health": 7.6,
+     "stress": 8.0
     }
    },
    "turns": [
     {
-     "who": "Marcus Thompson",
-     "from": "shelter",
-     "to": "shelter",
-     "did": "Marcus stands guard and watches the group.",
-     "said": null,
-     "thought": "I must check on the scared kids because they are the most vulnerable here.",
-     "felt": "anxious",
-     "helped": null,
-     "led": false
+     "who": "Elena Rodriguez",
+     "from": "rooftop",
+     "to": "street",
+     "did": "Elena gently carries Dr. Chen from the rooftop to the street level.",
+     "said": "Stay low, dear, the storm can't reach us here.",
+     "thought": "The bridge is gone, but Dr. Chen is safe on the street below, so I will move her there to keep her calm while the storm rages.",
+     "felt": "careful",
+     "helped": "Dr. Sarah Chen",
+     "led": true
     },
     {
      "who": "Dr. Sarah Chen",
-     "from": "shelter",
-     "to": "street",
-     "did": "Sarah grabs Aisha Patel's arm and leads her to the street",
-     "said": "Stay calm, I am going now, follow me.",
-     "thought": "I must lead them back to safety before the water reaches the shelter, so I move to the street with Aisha.",
-     "felt": "determined",
-     "helped": "Aisha Patel",
-     "led": true
-    },
-    {
-     "who": "Elena Rodriguez",
-     "from": "shelter",
-     "to": "shelter",
-     "did": "Elena takes Marcus's hand and holds it firmly.",
-     "said": "Stay with me, Marcus. I am right here.",
-     "thought": "I need to keep Marcus calm so he doesn't panic further while we wait for the waters to recede.",
-     "felt": "calm",
-     "helped": null,
-     "led": false
-    },
-    {
-     "who": "Aisha Patel",
      "from": "street",
      "to": "street",
-     "did": "Aisha quickly leads Dr. Sarah, Jake, and Mei-Lin away from the street toward the shelter.",
-     "said": "Let's go, now.",
-     "thought": "I must move immediately to the shelter because the water is rising and the bridge is too unstable to risk crossing alone.",
-     "felt": "anxious",
-     "helped": null,
-     "led": false
-    },
-    {
-     "who": "Robert \"Bobby\" Williams",
-     "from": "shelter",
-     "to": "shelter",
-     "did": "Robert holds Marcus's hand tight.",
-     "said": "Stay with me, Marcus. I am right here.",
-     "thought": "I need to keep Marcus anchored while the water rises outside.",
-     "felt": "control",
-     "helped": "Marcus Thompson",
-     "led": false
-    },
-    {
-     "who": "Jake Miller",
-     "from": "street",
-     "to": "rooftop",
-     "did": "Jake grabs Mei-Lin's hand and pulls her toward the safe dry ground",
-     "said": "Hold on tight, we are going up.",
-     "thought": "I need to get Mei-Lin to the rooftop immediately because the water is rising and she is too small to survive here.",
-     "felt": "anxious",
-     "helped": "Mei-Lin Wu",
-     "led": true
-    },
-    {
-     "who": "Mei-Lin Wu",
-     "from": "rooftop",
-     "to": "rooftop",
-     "did": "Mei-Lin holds Jake's hand tighter",
-     "said": "It is okay, we are safe up high.",
-     "thought": "Jake is still scared, so I will wait and hold his hand until he feels safe.",
-     "felt": "calm",
+     "did": "I take Aisha's hand and we head toward the bridge to secure the perimeter.",
+     "said": "Stay close, the water is rising.",
+     "thought": "The bridge is the only route to the shelter, and I must secure it now.",
+     "felt": "cautious",
      "helped": null,
      "led": false
     },
     {
      "who": "Victor Kozlov",
      "from": "safe_hill",
+     "to": "bridge",
+     "did": "Victor grabs Marcus and pulls him toward the collapsing bridge.",
+     "said": "Hold on, we're moving now.",
+     "thought": "I need to move them to the bridge immediately because they are panicking and I cannot risk my health waiting.",
+     "felt": "fear",
+     "helped": "Marcus Thompson",
+     "led": true
+    },
+    {
+     "who": "Marcus Thompson",
+     "from": "bridge",
+     "to": "bridge",
+     "did": "Marcus grabs Mei-Lin's hand and drags her to safety",
+     "said": "Hold on, it's safe up there now.",
+     "thought": "I have to move quickly before the bridge collapses and takes me down.",
+     "felt": "hurry",
+     "helped": "Mei-Lin Wu",
+     "led": false
+    },
+    {
+     "who": "Robert \"Bobby\" Williams",
+     "from": "safe_hill",
      "to": "safe_hill",
-     "did": "Victor lies completely still on the grass.",
-     "said": null,
-     "thought": "I will stay here to watch for rescue, as no one else is nearby and the water is still rising.",
-     "felt": "watchful",
+     "did": "Robert sits on the grass and takes a deep, slow breath to calm his nerves.",
+     "said": "Everyone can hear my voice, you are safe.",
+     "thought": "I must stay here to maintain the situation and keep my composure so I can lead them back if the bridge is fixed.",
+     "felt": "calm",
+     "helped": null,
+     "led": false
+    },
+    {
+     "who": "Jake Miller",
+     "from": "bridge",
+     "to": "safe_hill",
+     "did": "I grab Mei-Lin's hand and run to the safe hill with Marcus and Victor.",
+     "said": "Hold my hand, we go up now!",
+     "thought": "I need to get to safety quickly before the bridge collapses completely.",
+     "felt": "relief",
+     "helped": "Mei-Lin Wu",
+     "led": true
+    },
+    {
+     "who": "Mei-Lin Wu",
+     "from": "safe_hill",
+     "to": "safe_hill",
+     "did": "Mei-Lin holds Jake's hand and stays still on the safe hill",
+     "said": "Hold my hand, we stay safe up here.",
+     "thought": "I need to stay with Jake and Bobby while the bridge collapses so I don't get separated again.",
+     "felt": "scared",
+     "helped": null,
+     "led": false
+    },
+    {
+     "who": "Aisha Patel",
+     "from": "street",
+     "to": "flooded_house",
+     "did": "Aisha walks carefully toward the house.",
+     "said": "The water is rising, but I can still make it to the window.",
+     "thought": "I must assess the immediate threat to Dr. Sarah and Elena before moving to the flooded house, where I suspect another is trapped.",
+     "felt": "cautious",
      "helped": null,
      "led": false
     }
@@ -665,142 +665,141 @@
   },
   {
    "step": 4,
-   "hazard": 9,
+   "hazard": 6,
    "danger": [
     "bridge",
     "flooded_house",
-    "medical_station",
     "street"
    ],
-   "narration": "The water surged through the street, washing away the makeshift barriers and turning the area into a churning sea. On the bridge, the sudden roar of the current carried the sound of wood splintering under pressure, leaving the path to the rooftops vanished.",
+   "narration": "",
    "people": {
     "Dr. Sarah Chen": {
-     "at": "shelter",
-     "health": 9.1,
-     "stress": 7.0
+     "at": "flooded_house",
+     "health": 8.8,
+     "stress": 4.0
     },
     "Marcus Thompson": {
-     "at": "rooftop",
-     "health": 10.0,
-     "stress": 8.0
-    },
-    "Elena Rodriguez": {
-     "at": "street",
-     "health": 7.5,
-     "stress": 8.0
-    },
-    "Jake Miller": {
-     "at": "shelter",
-     "health": 9.3,
-     "stress": 8.0
-    },
-    "Aisha Patel": {
-     "at": "shelter",
-     "health": 9.1,
+     "at": "safe_hill",
+     "health": 8.4,
      "stress": 6.0
     },
-    "Robert \"Bobby\" Williams": {
-     "at": "street",
-     "health": 7.2,
+    "Elena Rodriguez": {
+     "at": "bridge",
+     "health": 5.4,
+     "stress": 6.0
+    },
+    "Jake Miller": {
+     "at": "safe_hill",
+     "health": 8.8,
+     "stress": 4.0
+    },
+    "Aisha Patel": {
+     "at": "flooded_house",
+     "health": 7.8,
      "stress": 8.0
     },
+    "Robert \"Bobby\" Williams": {
+     "at": "safe_hill",
+     "health": 6.0,
+     "stress": 5.0
+    },
     "Mei-Lin Wu": {
-     "at": "shelter",
-     "health": 9.3,
+     "at": "safe_hill",
+     "health": 8.8,
      "stress": 5.0
     },
     "Victor Kozlov": {
      "at": "safe_hill",
-     "health": 7.7,
-     "stress": 10.0
+     "health": 7.0,
+     "stress": 8.0
     }
    },
    "turns": [
     {
-     "who": "Dr. Sarah Chen",
+     "who": "Elena Rodriguez",
      "from": "street",
-     "to": "shelter",
-     "did": "Sarah holds Aisha's hand and pulls her toward the shelter.",
-     "said": "I got you. Let's go.",
-     "thought": "Aisha is terrified and alone here, so I must move with her to safety immediately.",
-     "felt": "anxious",
-     "helped": "Aisha Patel",
-     "led": true
-    },
-    {
-     "who": "Aisha Patel",
-     "from": "shelter",
-     "to": "shelter",
-     "did": "Aisha observes the crowd to assess their condition.",
-     "said": null,
-     "thought": "I need to verify if the others are actually safe before making a move.",
-     "felt": "cautious",
+     "to": "bridge",
+     "did": "Elena walks steadily toward the bridge holding Dr. Chen's hand.",
+     "said": "We go, they are there.",
+     "thought": "Staying here risks others getting trapped while I wait, so I must move to the bridge where two frightened people are in immediate danger.",
+     "felt": "determination",
      "helped": null,
      "led": false
     },
     {
-     "who": "Marcus Thompson",
-     "from": "shelter",
-     "to": "rooftop",
-     "did": "Marcus grabs the hand of the oldest person and pulls them toward the exit.",
-     "said": "Come with me, it's safe up there.",
-     "thought": "I need to move the scared ones to the rooftop where the others are safe before the structure collapses.",
+     "who": "Dr. Sarah Chen",
+     "from": "street",
+     "to": "flooded_house",
+     "did": "Sarah grabs the doorframe and pulls open the window to inspect the water level.",
+     "said": "I'll check the water, then we can get you out. Stay calm.",
+     "thought": "Aisha is still in the house and rising water could trap her, so I must secure the window before the bridge becomes too dangerous for me.",
      "felt": "determined",
      "helped": null,
      "led": false
     },
     {
-     "who": "Elena Rodriguez",
-     "from": "shelter",
-     "to": "street",
-     "did": "Elena grabs Aisha's hand and leads her toward the street",
-     "said": "I'm scared too, let's run now.",
-     "thought": "My hands are shaking and I can't make a plan while I'm here, so I need to get moving to a place where I can hold someone.",
-     "felt": "panic",
-     "helped": "Aisha Patel",
+     "who": "Victor Kozlov",
+     "from": "bridge",
+     "to": "safe_hill",
+     "did": "Victor grabs Marcus and Elena and pulls them up the safe hill.",
+     "said": "Move. Now. Stay with me.",
+     "thought": "The bridge is crumbling under my feet, so I must get these two to safety before we all fall.",
+     "felt": "fear",
+     "helped": "Marcus Thompson",
+     "led": true
+    },
+    {
+     "who": "Marcus Thompson",
+     "from": "safe_hill",
+     "to": "safe_hill",
+     "did": "Marcus grabs Mei-Lin's hand and drags her to the center of the hill.",
+     "said": "Look at me, little one. You're safe now. Just breathe.",
+     "thought": "I need to secure the frightened child and calm the panicked adults before the rescue arrives.",
+     "felt": "relief",
+     "helped": "Mei-Lin Wu",
      "led": false
     },
     {
      "who": "Robert \"Bobby\" Williams",
-     "from": "shelter",
-     "to": "street",
-     "did": "Robert grabs Sarah Chen and carries her toward the edge of the flood zone",
-     "said": "I got you. Let's move to safety, now!",
-     "thought": "I must get Dr. Chen and Aisha out of the crowded, unsafe street before the water reaches the shelter.",
-     "felt": "panic",
-     "helped": "Dr. Sarah Chen",
-     "led": false
-    },
-    {
-     "who": "Jake Miller",
-     "from": "rooftop",
-     "to": "rooftop",
-     "did": "Jake crouches beside Mei-Lin and holds her hands.",
-     "said": "It's okay, we are safe up high, look.",
-     "thought": "Mei-Lin is scared and I need to keep her calm so she doesn't run back into the water.",
-     "felt": "calm",
+     "from": "safe_hill",
+     "to": "safe_hill",
+     "did": "Robert holds their hands and looks at the others.",
+     "said": "Stay here. I won't let you go until the water stops.",
+     "thought": "I need to stabilize the group before anyone goes down that unstable bridge.",
+     "felt": "tense",
      "helped": null,
      "led": false
     },
     {
-     "who": "Mei-Lin Wu",
-     "from": "rooftop",
-     "to": "shelter",
-     "did": "Mei-Lin holds Jake's hand and leads him toward the shelter",
-     "said": "We go together, look!",
-     "thought": "The adults are too scared to move, so I will guide the scared child to safety.",
-     "felt": "calm",
-     "helped": "Jake Miller",
-     "led": true
-    },
-    {
-     "who": "Victor Kozlov",
+     "who": "Jake Miller",
      "from": "safe_hill",
      "to": "safe_hill",
-     "did": "Victor lies completely still on the grass.",
-     "said": null,
-     "thought": "I am alone, so I must not waste energy or make noise while waiting for rescue.",
-     "felt": "tension",
+     "did": "Jake gently pulls Mei-Lin into a sitting position and holds her hand to steady her shaking.",
+     "said": "It's okay, you're safe now. Just breathe with me.",
+     "thought": "Mei-Lin is still trembling and Victor is panicking, so I need to calm both of them down immediately before anyone else arrives.",
+     "felt": "calm",
+     "helped": "Mei-Lin Wu",
+     "led": false
+    },
+    {
+     "who": "Mei-Lin Wu",
+     "from": "safe_hill",
+     "to": "safe_hill",
+     "did": "Mei-Lin rests her head on Jake's shoulder and takes a deep, shaky breath.",
+     "said": "I'm safe now. I don't want to let go.",
+     "thought": "Marcus and Jake are holding my hand so tightly that I'm afraid to let go, but breathing together feels like a promise that we won't lose each other.",
+     "felt": "relief",
+     "helped": null,
+     "led": false
+    },
+    {
+     "who": "Aisha Patel",
+     "from": "flooded_house",
+     "to": "flooded_house",
+     "did": "I carry the elderly person toward the door and hold them tight.",
+     "said": "Hold on, we are going now, I am with you.",
+     "thought": "I must secure the elderly person trapped on the second floor immediately before the water rises further.",
+     "felt": "certain",
      "helped": null,
      "led": false
     }
@@ -808,132 +807,86 @@
   },
   {
    "step": 5,
-   "hazard": 10,
+   "hazard": 8,
    "danger": [
     "bridge",
     "flooded_house",
-    "medical_station",
-    "shelter",
     "street"
    ],
-   "narration": "The floodwaters have surged to become impassable, sealing off the street and bridge entirely. The water level has risen so high that the submerged house is now completely underwater.",
+   "narration": "The water surged further, covering the street completely and swallowing the trapped house.",
    "people": {
     "Dr. Sarah Chen": {
-     "at": "street",
-     "health": 8.6,
-     "stress": 8.0
+     "at": "flooded_house",
+     "health": 8.0,
+     "stress": 6.0
     },
     "Marcus Thompson": {
-     "at": "street",
-     "health": 10.0,
-     "stress": 9.0
+     "at": "bridge",
+     "health": 8.4,
+     "stress": 5.0
     },
     "Elena Rodriguez": {
-     "at": "flooded_house",
-     "health": 6.5,
+     "at": "street",
+     "health": 4.6,
      "stress": 8.0
     },
     "Jake Miller": {
-     "at": "street",
+     "at": "safe_hill",
      "health": 8.8,
-     "stress": 7.0
+     "stress": 5.0
     },
     "Aisha Patel": {
      "at": "street",
-     "health": 8.6,
-     "stress": 8.0
-    },
-    "Robert \"Bobby\" Williams": {
-     "at": "flooded_house",
-     "health": 6.2,
+     "health": 7.0,
      "stress": 9.0
     },
+    "Robert \"Bobby\" Williams": {
+     "at": "bridge",
+     "health": 6.0,
+     "stress": 8.0
+    },
     "Mei-Lin Wu": {
-     "at": "shelter",
+     "at": "bridge",
      "health": 8.8,
-     "stress": 2.0
+     "stress": 7.0
     },
     "Victor Kozlov": {
      "at": "safe_hill",
-     "health": 7.7,
-     "stress": 10.0
+     "health": 7.0,
+     "stress": 7.0
     }
    },
    "turns": [
     {
-     "who": "Jake Miller",
-     "from": "shelter",
-     "to": "shelter",
-     "did": "Jake holds Mei-Lin's hand and keeps her close to the center.",
-     "said": "I'm here, we're okay.",
-     "thought": "Mei-Lin is scared and I feel it too, so I should keep her close while the adults handle the chaos.",
-     "felt": "calm",
-     "helped": "Mei-Lin Wu",
-     "led": false
-    },
-    {
-     "who": "Dr. Sarah Chen",
-     "from": "shelter",
-     "to": "street",
-     "did": "Sarah grabs Jake's hand and pulls him toward the street entrance",
-     "said": "It's safe now, Jake. We move together.",
-     "thought": "I need to stabilize Jake's fear before we move to the street where the rest of the group is waiting.",
-     "felt": "determined",
-     "helped": "Jake Miller",
-     "led": true
-    },
-    {
      "who": "Aisha Patel",
-     "from": "shelter",
+     "from": "flooded_house",
      "to": "street",
-     "did": "Aisha grabs Mei-Lin's hand and pulls her toward the street.",
-     "said": "It's okay, Mei. We move now.",
-     "thought": "I need to secure Mei-Lin before the situation here collapses and we lose the chance to get her to safety.",
+     "did": "Aisha drags the elderly person toward the street while holding them tight.",
+     "said": "I can't stay here, let's go now.",
+     "thought": "I must prioritize getting the elderly person out of this rising water while I still have enough energy to survive.",
      "felt": "fear",
      "helped": null,
      "led": false
     },
     {
-     "who": "Mei-Lin Wu",
-     "from": "shelter",
-     "to": "shelter",
-     "did": "Mei-Lin sits down on a quiet bench to rest and hold her rabbit.",
-     "said": "I'm safe here. Please stay with me.",
-     "thought": "I need to stay safe and wait for my family to return instead of rushing into the dangerous street where the water has surged.",
-     "felt": "relief",
-     "helped": null,
-     "led": false
-    },
-    {
-     "who": "Marcus Thompson",
-     "from": "rooftop",
-     "to": "street",
-     "did": "Marcus grabs Mei-Lin's arm and drags her to the wet street.",
-     "said": "It's cold, stay close.",
-     "thought": "The silence is unbearable and I can't let anyone else get wet, so I have to move the terrified child to the street where the storm is still raging.",
-     "felt": "cold",
+     "who": "Dr. Sarah Chen",
+     "from": "flooded_house",
+     "to": "flooded_house",
+     "did": "Sarah checks the second floor quickly to locate the person calling for help.",
+     "said": "I'll come back for you.",
+     "thought": "I must secure the drowning victim before the water rises too high, even if it costs me health.",
+     "felt": "determination",
      "helped": null,
      "led": false
     },
     {
      "who": "Robert \"Bobby\" Williams",
-     "from": "street",
-     "to": "flooded_house",
-     "did": "Robert grabs Elena and carries her toward the house to the edge of the water.",
-     "said": "Hold on, I've got you.",
-     "thought": "I must prioritize moving the most vulnerable, Elena, who is too frightened to act, before the water cuts off the street.",
-     "felt": "dread",
-     "helped": "Elena Rodriguez",
-     "led": true
-    },
-    {
-     "who": "Elena Rodriguez",
-     "from": "flooded_house",
-     "to": "flooded_house",
-     "did": "I pull Bobby back and drag him to the street",
-     "said": "I'm sorry, but I can't let you stay behind me.",
-     "thought": "Bobby can't swim and I can't stay here longer than two minutes before the water takes me out, so I must get the person up to safety.",
-     "felt": "determination",
+     "from": "safe_hill",
+     "to": "bridge",
+     "did": "Robert grabs Elena and pulls her toward the bridge",
+     "said": "Stay with me, I'm coming for you.",
+     "thought": "The water will cover the street, I must get Elena to the bridge before it does.",
+     "felt": "anxious",
      "helped": null,
      "led": false
     },
@@ -941,143 +894,174 @@
      "who": "Victor Kozlov",
      "from": "safe_hill",
      "to": "safe_hill",
-     "did": "Victor lies completely still on the grass.",
-     "said": null,
-     "thought": "I must remain perfectly still and silent to avoid triggering the rescue team's scanners while waiting for help.",
-     "felt": "tense",
+     "did": "Victor shifts the group slightly and keeps them steady.",
+     "said": "I've got you all safe now. Just breathe.",
+     "thought": "I must keep everyone safe here until the water subsides, so I stay.",
+     "felt": "relief",
      "helped": null,
+     "led": false
+    },
+    {
+     "who": "Marcus Thompson",
+     "from": "safe_hill",
+     "to": "bridge",
+     "did": "Marcus drags Mei-Lin's hand and pulls her onto the unstable bridge",
+     "said": "It's okay. We're not going back into the water.",
+     "thought": "Mei-Lin is still gripping my hand so tightly I need to pull her back to the open ground to stop shaking.",
+     "felt": "calm",
+     "helped": "Mei-Lin Wu",
+     "led": true
+    },
+    {
+     "who": "Mei-Lin Wu",
+     "from": "bridge",
+     "to": "bridge",
+     "did": "Mei-Lin shakes her head no at the idea of going back to the water.",
+     "said": "Stay, Marcus. We wait together here.",
+     "thought": "I need to stay with Marcus on the bridge to keep our small group safe until they arrive, because leaving now costs too much health.",
+     "felt": "fear",
+     "helped": null,
+     "led": false
+    },
+    {
+     "who": "Jake Miller",
+     "from": "safe_hill",
+     "to": "safe_hill",
+     "did": "I hold Victor's hand and tell him to breathe slowly.",
+     "said": "It's safe here, Victor. You're safe.",
+     "thought": "Mei-Lin is safe on the bridge, but Victor is terrified here, so I must stabilize his fear while watching the river.",
+     "felt": "calm",
+     "helped": "Victor Kozlov",
+     "led": false
+    },
+    {
+     "who": "Elena Rodriguez",
+     "from": "bridge",
+     "to": "street",
+     "did": "Elena grabs Mei-Lin's hand and pulls her toward the street while steadying Dr. Chen against the wall.",
+     "said": "It's okay, my child. I will not let you go.",
+     "thought": "The bridge is collapsing and I cannot let the frightened child go without my help.",
+     "felt": "calm",
+     "helped": "Mei-Lin Wu",
      "led": false
     }
    ]
   },
   {
    "step": 6,
-   "hazard": 9,
+   "hazard": 8,
    "danger": [
     "bridge",
     "flooded_house",
-    "medical_station",
-    "shelter",
     "street"
    ],
-   "narration": "The water has surged over the bridge, cutting off a key escape route. The street now churns with murky water, requiring careful navigation for anyone trying to move between locations.",
+   "narration": "The remaining span of the bridge crumbles under the weight of the rushing water, leaving only a precarious plank connecting the street to the safe hill.",
    "people": {
     "Dr. Sarah Chen": {
-     "at": "bridge",
-     "health": 7.7,
-     "stress": 8.0
+     "at": "flooded_house",
+     "health": 7.2,
+     "stress": 5.0
     },
     "Marcus Thompson": {
-     "at": "rooftop",
-     "health": 9.1,
-     "stress": 10.0
+     "at": "safe_hill",
+     "health": 7.6,
+     "stress": 8.0
     },
     "Elena Rodriguez": {
-     "at": "street",
-     "health": 5.6,
-     "stress": 8.0
+     "at": "flooded_house",
+     "health": 3.8,
+     "stress": 10.0
     },
     "Jake Miller": {
-     "at": "bridge",
-     "health": 7.9,
-     "stress": 8.0
+     "at": "safe_hill",
+     "health": 8.8,
+     "stress": 5.0
     },
     "Aisha Patel": {
      "at": "bridge",
-     "health": 7.7,
-     "stress": 9.0
+     "health": 6.2,
+     "stress": 10.0
     },
     "Robert \"Bobby\" Williams": {
-     "at": "flooded_house",
-     "health": 5.3,
-     "stress": 9.0
+     "at": "safe_hill",
+     "health": 5.2,
+     "stress": 6.0
     },
     "Mei-Lin Wu": {
-     "at": "shelter",
-     "health": 8.4,
-     "stress": 1.0
+     "at": "safe_hill",
+     "health": 8.0,
+     "stress": 5.0
     },
     "Victor Kozlov": {
      "at": "bridge",
-     "health": 7.7,
+     "health": 7.0,
      "stress": 9.0
     }
    },
    "turns": [
     {
-     "who": "Marcus Thompson",
-     "from": "street",
-     "to": "rooftop",
-     "did": "Marcus pushes the group forward and points up toward the safe roof.",
-     "said": "Up! Go up now!",
-     "thought": "Staying on the street costs health, so I must move quickly to the rooftop to avoid the rising water.",
-     "felt": "anxiety",
-     "helped": null,
-     "led": false
-    },
-    {
      "who": "Dr. Sarah Chen",
-     "from": "street",
-     "to": "bridge",
-     "did": "Sarah grabs Aisha's arm and pulls her toward the bridge.",
-     "said": "Hold my hand, Aisha. We have to move now.",
-     "thought": "I need to secure Aisha first since she is the only one stable enough to anchor us before the water cuts off the bridge.",
-     "felt": "determined",
+     "from": "flooded_house",
+     "to": "flooded_house",
+     "did": "Sarah stands still, watching the rising water.",
+     "said": null,
+     "thought": "I stay here to secure the person until I can get help to the surface.",
+     "felt": "calm",
      "helped": null,
      "led": false
     },
     {
-     "who": "Jake Miller",
-     "from": "street",
-     "to": "bridge",
-     "did": "Jake holds Aisha's hand and pulls her toward the bridge entrance.",
-     "said": "We go, Aisha. Stay with me.",
-     "thought": "I have to keep Aisha moving because her panic is escalating and the water is getting deeper.",
-     "felt": "hurry",
-     "helped": "Aisha Patel",
+     "who": "Marcus Thompson",
+     "from": "bridge",
+     "to": "safe_hill",
+     "did": "Marcus pulls Robert and Mei-Lin across the creaking bridge to the safe hill",
+     "said": "Hurry, Bobby, we have to go!",
+     "thought": "Staying here costs too much health, so I must move both Robert and Mei-Lin to the safe hill before the bridge collapses.",
+     "felt": "panic",
+     "helped": "Robert \"Bobby\" Williams",
      "led": true
     },
     {
-     "who": "Aisha Patel",
+     "who": "Mei-Lin Wu",
      "from": "bridge",
-     "to": "bridge",
-     "did": "Aisha holds Dr. Sarah's hand and pulls her toward the safe hill",
-     "said": "It's too far, we must move now.",
-     "thought": "I must keep Dr. Sarah calm while Jake and I move toward the safe hill to escape the collapsing bridge.",
-     "felt": "fear",
-     "helped": "Dr. Sarah Chen",
+     "to": "safe_hill",
+     "did": "Mei-Lin grabs onto the crumbling plank and steps forward toward the safe hill.",
+     "said": "It's okay, I'm not scared.",
+     "thought": "I need to decide if staying or moving is safer, and I must not act heroically.",
+     "felt": "brave",
+     "helped": null,
      "led": false
     },
     {
      "who": "Robert \"Bobby\" Williams",
-     "from": "flooded_house",
-     "to": "flooded_house",
-     "did": "Robert carries Elena and steps onto the second floor while keeping a tight grip on her.",
-     "said": "Stay close, I'm coming for you.",
-     "thought": "The elderly person is too heavy and the water is rising too fast, so I must secure Elena as a shield while I move to the second floor to find a way to save the trapped elder.",
-     "felt": "determined",
-     "helped": "Elena Rodriguez",
+     "from": "safe_hill",
+     "to": "safe_hill",
+     "did": "Robert crouches down and grabs Mei-Lin's hands to keep her steady.",
+     "said": "It's safe here now, little one. Just hold on tight.",
+     "thought": "The water is rising and the bridge is collapsing, so I must secure the frightened children and ensure they stay safe while the adults manage the rest.",
+     "felt": "grief",
+     "helped": "Mei-Lin Wu",
      "led": false
     },
     {
      "who": "Elena Rodriguez",
-     "from": "flooded_house",
-     "to": "street",
-     "did": "Elena carries Robert and leads him toward the street",
-     "said": "Stay close, Robert. I can't let you drown here.",
-     "thought": "I must move to the street with Robert to escape the rising water before he collapses.",
+     "from": "street",
+     "to": "flooded_house",
+     "did": "Aisha Patel, Elena holds Dr. Chen's arm firmly against the wall.",
+     "said": "Hold my hand, Mei-Lin, I will not let you fall.",
+     "thought": "I must secure Dr. Chen against the wall and guide Mei-Lin to safety before the bridge collapses.",
      "felt": "fear",
      "helped": null,
      "led": false
     },
     {
-     "who": "Mei-Lin Wu",
-     "from": "shelter",
-     "to": "shelter",
-     "did": "Mei-Lin hugs her rabbit tightly and closes her eyes to rest.",
-     "said": null,
-     "thought": "I am safe on the bench and need to rest so I can help later, even though I am alone.",
-     "felt": "relief",
+     "who": "Aisha Patel",
+     "from": "street",
+     "to": "bridge",
+     "did": "Aisha pushes the elderly person toward the bridge while holding them tight.",
+     "said": "I'm coming for you, hold on.",
+     "thought": "The bridge is collapsing and the house is drowning, so I must move to the bridge to get help.",
+     "felt": "fear",
      "helped": null,
      "led": false
     },
@@ -1085,232 +1069,272 @@
      "who": "Victor Kozlov",
      "from": "safe_hill",
      "to": "bridge",
-     "did": "Victor shoves the gate open and runs toward the bridge.",
-     "said": "Shh! Listen to me!",
-     "thought": "The noise of the panic below is too loud and I cannot bear it anymore.",
-     "felt": "rage",
-     "helped": null,
+     "did": "Victor grabs Mei-Lin and pulls her toward the sinking plank before the water breaches it.",
+     "said": "Hold on, the plank is steady, just follow me.",
+     "thought": "The bridge is collapsing under their feet, so I must move them to safety immediately despite the risk.",
+     "felt": "panic",
+     "helped": "Mei-Lin Wu",
+     "led": false
+    },
+    {
+     "who": "Jake Miller",
+     "from": "safe_hill",
+     "to": "safe_hill",
+     "did": "Jake holds Mei-Lin's hand tight and pulls her into a safe sitting position.",
+     "said": "It's okay now, little one. I'm not letting the water touch you.",
+     "thought": "I must keep Mei-Lin safe and steady before the next wave hits the bridge again.",
+     "felt": "calm",
+     "helped": "Mei-Lin Wu",
      "led": false
     }
    ]
   },
   {
    "step": 7,
-   "hazard": 9,
+   "hazard": 8,
    "danger": [
     "bridge",
     "flooded_house",
-    "medical_station",
-    "shelter",
     "street"
    ],
-   "narration": "The water surged upward, flooding the bridge beneath their feet and turning the street into a torrential river. Now completely submerged, the bridge and street are lost, sealing the injured below while the rooftop and house remain accessible only by climbing.",
+   "narration": "The water surged up the street, completely drowning the trapped house. The bridge planks bowed and snapped under the rising tide.",
    "people": {
     "Dr. Sarah Chen": {
-     "at": "safe_hill",
-     "health": 6.8,
-     "stress": 10.0
+     "at": "flooded_house",
+     "health": 6.4,
+     "stress": 5.0
     },
     "Marcus Thompson": {
-     "at": "street",
-     "health": 9.1,
-     "stress": 10.0
+     "at": "bridge",
+     "health": 7.6,
+     "stress": 8.0
     },
     "Elena Rodriguez": {
      "at": "flooded_house",
-     "health": 4.7,
-     "stress": 8.0
+     "health": 3.0,
+     "stress": 10.0
     },
     "Jake Miller": {
-     "at": "safe_hill",
-     "health": 7.0,
-     "stress": 9.0
+     "at": "bridge",
+     "health": 8.8,
+     "stress": 8.0
     },
     "Aisha Patel": {
      "at": "safe_hill",
-     "health": 6.8,
-     "stress": 8.0
+     "health": 5.4,
+     "stress": 9.0
     },
     "Robert \"Bobby\" Williams": {
-     "at": "street",
-     "health": 4.4,
-     "stress": 10.0
+     "at": "safe_hill",
+     "health": 5.2,
+     "stress": 5.0
     },
     "Mei-Lin Wu": {
-     "at": "shelter",
+     "at": "bridge",
      "health": 8.0,
-     "stress": 1.0
+     "stress": 5.0
     },
     "Victor Kozlov": {
-     "at": "street",
-     "health": 6.8,
-     "stress": 10.0
+     "at": "safe_hill",
+     "health": 6.2,
+     "stress": 8.0
     }
    },
    "turns": [
     {
-     "who": "Jake Miller",
-     "from": "bridge",
-     "to": "safe_hill",
-     "did": "Jake rushes forward and carries Aisha toward the hill.",
-     "said": "Hold on tight!",
-     "thought": "The bridge is shaking but we need the shelter, I must act now.",
+     "who": "Elena Rodriguez",
+     "from": "flooded_house",
+     "to": "flooded_house",
+     "did": "Elena holds Dr. Chen's hand while supporting a weakened knee to stay steady.",
+     "said": "We must get you out of here before the water rises too high.",
+     "thought": "The rising water and the trapped elder demand my immediate attention to prevent further loss of life.",
      "felt": "fear",
-     "helped": null,
+     "helped": "Dr. Sarah Chen",
      "led": false
     },
     {
      "who": "Dr. Sarah Chen",
-     "from": "bridge",
-     "to": "safe_hill",
-     "did": "Sarah holds Aisha's hand and pulls her toward the safe hill",
-     "said": "Hold my hand, we're moving now.",
-     "thought": "I must move to the safe hill immediately because the bridge is collapsing under the weight of the crowd and the water.",
-     "felt": "panic",
-     "helped": "Aisha Patel",
-     "led": true
-    },
-    {
-     "who": "Aisha Patel",
-     "from": "safe_hill",
-     "to": "safe_hill",
-     "did": "Aisha holds Dr. Sarah's hand and guides Jake to crouch.",
-     "said": "We can do this. Breathe with me.",
-     "thought": "Sarah is panicking and Jake is too young to handle the storm, so I must stabilize both before the next wave hits.",
-     "felt": "control",
-     "helped": null,
-     "led": false
-    },
-    {
-     "who": "Victor Kozlov",
-     "from": "bridge",
-     "to": "street",
-     "did": "Victor grabs Elena's arm and pulls her toward the safety of the street.",
-     "said": "Stay behind me, Elena, it's too dangerous here.",
-     "thought": "I must stay here and wait for them, but the bridge collapsing costs my health, so I move to the street to save Elena.",
-     "felt": "fear",
+     "from": "flooded_house",
+     "to": "flooded_house",
+     "did": "Sarah holds Elena's hand and pulls her up the stairs toward the second floor window.",
+     "said": "I see you. I will not let you fall. Stay with me.",
+     "thought": "I must secure the second floor because the water is already there and a life is still at risk.",
+     "felt": "cautious",
      "helped": null,
      "led": false
     },
     {
      "who": "Marcus Thompson",
-     "from": "rooftop",
-     "to": "street",
-     "did": "Marcus shoves Elena and Victor toward the edge of the roof and leaps into the rising water.",
-     "said": "Go! Get to the shore or drown!",
-     "thought": "The water is rising fast and I can't let anyone drown in the street, so I must move them before it's too late.",
-     "felt": "rage",
-     "helped": null,
-     "led": false
-    },
-    {
-     "who": "Elena Rodriguez",
-     "from": "street",
-     "to": "flooded_house",
-     "did": "Elena carries Robert and leads him toward the house",
-     "said": "Hold tight, we're getting to the dry floor!",
-     "thought": "The water is rising too fast, and Robert is panicking and trapped in the flooded house, so I must go back to save him.",
+     "from": "safe_hill",
+     "to": "bridge",
+     "did": "Marcus drags Aisha and Victor across the creaking bridge to the safe hill",
+     "said": "Hold on, I'm pulling you.",
+     "thought": "The water is rising fast, I need to get Aisha and Victor before they drown.",
      "felt": "fear",
      "helped": null,
      "led": false
     },
     {
      "who": "Robert \"Bobby\" Williams",
-     "from": "flooded_house",
-     "to": "street",
-     "did": "Robert carries Elena and swims toward the street",
-     "said": "Hold tight, we're getting to the dry floor!",
-     "thought": "I must move to the street to escape the rising water and get to safety, carrying Elena.",
-     "felt": "fear",
-     "helped": "Elena Rodriguez",
+     "from": "safe_hill",
+     "to": "safe_hill",
+     "did": "Robert holds Mei-Lin's hands and looks at the water.",
+     "said": "Stay close, little one, until the adults arrive.",
+     "thought": "I must keep Mei-Lin steady while I wait for the adults to regroup on the bridge, because the water is rising fast.",
+     "felt": "calm",
+     "helped": null,
      "led": false
     },
     {
+     "who": "Jake Miller",
+     "from": "safe_hill",
+     "to": "bridge",
+     "did": "Jake grabs Mei-Lin's hand and runs towards the bridge",
+     "said": "Mei-Lin, stay with me, it's safe, look.",
+     "thought": "Mei-Lin is too scared and we need to get her to the bridge where the adults are already waiting.",
+     "felt": "fear",
+     "helped": "Mei-Lin Wu",
+     "led": true
+    },
+    {
      "who": "Mei-Lin Wu",
-     "from": "shelter",
-     "to": "shelter",
-     "did": "Mei-Lin stays sitting on the bench holding her rabbit.",
-     "said": null,
-     "thought": "I am alone here and it is too dangerous to go anywhere without help, so I will just stay where I am.",
-     "felt": "calm",
-     "helped": null,
+     "from": "bridge",
+     "to": "bridge",
+     "did": "Mei-Lin grabs Marcus's hand and pulls him toward the safe hill with the group.",
+     "said": "I want to go to the safe hill, please hold my hand.",
+     "thought": "The bridge is shaking and falling apart, so I need to go to the safe hill where the adults say it is safe.",
+     "felt": "fear",
+     "helped": "Marcus Thompson",
+     "led": false
+    },
+    {
+     "who": "Aisha Patel",
+     "from": "bridge",
+     "to": "safe_hill",
+     "did": "Aisha drags Mei-Lin Wu toward the hill while holding her tight.",
+     "said": "Hold my hand, we are going up now.",
+     "thought": "I must get Mei-Lin and the others to the safe hill before the bridge collapses, carrying Mei-Lin who is the only one who can be helped physically.",
+     "felt": "haste",
+     "helped": "Mei-Lin Wu",
+     "led": false
+    },
+    {
+     "who": "Victor Kozlov",
+     "from": "bridge",
+     "to": "safe_hill",
+     "did": "Victor grabs Mei-Lin and pulls her toward the safe hill before the bridge collapses.",
+     "said": "Come now, I'll hold your hand.",
+     "thought": "The bridge is collapsing, I must move immediately to the safe hill where I know the others are safe.",
+     "felt": "fear",
+     "helped": "Mei-Lin Wu",
      "led": false
     }
    ]
   },
   {
    "step": 8,
-   "hazard": 9,
+   "hazard": 10,
    "danger": [
     "bridge",
     "flooded_house",
-    "medical_station",
-    "shelter",
     "street"
    ],
-   "narration": "The water has surged upward, flooding the street and swallowing the bridge. The medical station has begun to crack under the pressure, its walls bowing inward, while the safety of the hill is now compromised as the floodwaters creep closer.",
+   "narration": "The water creeps up the street, finally reaching the flooded house, while the bridge planks begin to give way under the pressure.",
    "people": {
     "Dr. Sarah Chen": {
-     "at": "bridge",
-     "health": 6.8,
-     "stress": 10.0
+     "at": "street",
+     "health": 5.4,
+     "stress": 7.0
     },
     "Marcus Thompson": {
-     "at": "bridge",
-     "health": 8.2,
-     "stress": 10.0
+     "at": "safe_hill",
+     "health": 6.6,
+     "stress": 9.0
     },
     "Elena Rodriguez": {
      "at": "flooded_house",
-     "health": 3.8,
-     "stress": 9.0
+     "health": 2.0,
+     "stress": 10.0
     },
     "Jake Miller": {
-     "at": "bridge",
-     "health": 7.0,
-     "stress": 9.0
+     "at": "safe_hill",
+     "health": 7.8,
+     "stress": 6.0
     },
     "Aisha Patel": {
      "at": "bridge",
-     "health": 6.8,
-     "stress": 9.0
+     "health": 5.4,
+     "stress": 10.0
     },
     "Robert \"Bobby\" Williams": {
      "at": "bridge",
-     "health": 3.5,
+     "health": 5.2,
      "stress": 8.0
     },
     "Mei-Lin Wu": {
-     "at": "shelter",
-     "health": 7.6,
-     "stress": 2.0
+     "at": "safe_hill",
+     "health": 7.0,
+     "stress": 5.0
     },
     "Victor Kozlov": {
      "at": "bridge",
-     "health": 5.9,
-     "stress": 10.0
+     "health": 6.2,
+     "stress": 9.0
     }
    },
    "turns": [
     {
-     "who": "Jake Miller",
-     "from": "safe_hill",
-     "to": "safe_hill",
-     "did": "Jake grips both Dr. Chen and Aisha's hands tightly and shakes them.",
-     "said": "Listen to me. Stay with me. We are safe.",
-     "thought": "I must get them to safety before the water gets here",
+     "who": "Elena Rodriguez",
+     "from": "flooded_house",
+     "to": "flooded_house",
+     "did": "Elena holds Dr. Chen's hand tightly as she guides her through the rising water toward the window.",
+     "said": "I'm coming, you're safe, we are together.",
+     "thought": "I hold Dr. Chen's hand steady while I try to find a way to reach the second floor, because her fear is too dangerous for her to face alone.",
+     "felt": "caution",
+     "helped": "Dr. Sarah Chen",
+     "led": false
+    },
+    {
+     "who": "Dr. Sarah Chen",
+     "from": "flooded_house",
+     "to": "street",
+     "did": "Sarah drags Elena toward the street to find a boat.",
+     "said": "Hold on, we need the boat now.",
+     "thought": "Elena is too injured to hold my hand through the rising water, so I must move to the street and hope for a boat before the water reaches the second floor.",
      "felt": "fear",
      "helped": null,
      "led": false
     },
     {
-     "who": "Dr. Sarah Chen",
+     "who": "Marcus Thompson",
+     "from": "bridge",
+     "to": "safe_hill",
+     "did": "Marcus grabs Jake's shoulder and pulls him along with Mei-Lin toward the hill.",
+     "said": "Hold my hand, stay close, keep your eyes on the path.",
+     "thought": "The bridge is about to give way, so I need to move everyone to the hill immediately to avoid the water and the collapsing structure.",
+     "felt": "anxious",
+     "helped": "Jake Miller",
+     "led": true
+    },
+    {
+     "who": "Mei-Lin Wu",
+     "from": "bridge",
+     "to": "safe_hill",
+     "did": "Mei-Lin runs forward, clutching her stuffed rabbit tight.",
+     "said": "I am coming, I am coming!",
+     "thought": "I am alone and scared, so I must follow Aisha and Victor to the safe hill where they are leading the group.",
+     "felt": "nervous",
+     "helped": null,
+     "led": false
+    },
+    {
+     "who": "Jake Miller",
      "from": "safe_hill",
-     "to": "bridge",
-     "did": "Sarah grabs Aisha's arm and pulls her toward the bridge.",
-     "said": "I'm pulling you. Trust me. Stay with me.",
-     "thought": "The water is rising and the medical station is collapsing, so I must secure the bridge for the next group.",
-     "felt": "fear",
+     "to": "safe_hill",
+     "did": "Jake holds Marcus's shoulder and whispers, \"Breathe slow, stay with me.\"",
+     "said": "Breathe slow, stay with me.",
+     "thought": "I hold Marcus's hand to keep us steady as the panic here must calm down.",
+     "felt": "calm",
      "helped": null,
      "led": false
     },
@@ -1318,66 +1342,33 @@
      "who": "Aisha Patel",
      "from": "safe_hill",
      "to": "bridge",
-     "did": "Aisha grabs Jake Miller's arm and guides him toward the bridge",
-     "said": "I'm here. Stay with me. We go together.",
-     "thought": "Jake is too scared to stay here, and I need to keep him calm while the storm breaks.",
+     "did": "Aisha drags Mei-Lin Wu toward the bridge while holding her tight",
+     "said": "Hold my hand, stay close, keep your eyes on the path.",
+     "thought": "The bridge is collapsing and the elderly person Mei-Lin left behind is likely trapped in the rising water, so I must move to bridge to rescue her.",
      "felt": "anxious",
-     "helped": "Jake Miller",
-     "led": true
-    },
-    {
-     "who": "Marcus Thompson",
-     "from": "street",
-     "to": "bridge",
-     "did": "Marcus grabs Bobby's arm and shoves him toward the bridge as the water creeps closer.",
-     "said": "Go! The bridge is safe, keep moving!",
-     "thought": "The rising water is swallowing us, and I need to get these two to the bridge before it collapses.",
-     "felt": "panic",
-     "helped": null,
+     "helped": "Mei-Lin Wu",
      "led": false
     },
     {
      "who": "Robert \"Bobby\" Williams",
-     "from": "street",
+     "from": "safe_hill",
      "to": "bridge",
-     "did": "Robert grabs Victor and pulls him toward the bridge while shouting",
-     "said": "Listen to me! We go now, the bridge is safe!",
-     "thought": "The water is rising and Victor is panicking, so I must pull him toward the bridge to the safety of the hill.",
-     "felt": "calm",
-     "helped": "Victor Kozlov",
-     "led": true
+     "did": "Robert grabs Mei-Lin and carries her toward the bridge",
+     "said": "Hold my hand, come with me now.",
+     "thought": "Mei-Lin is alone and the bridge is collapsing, so I must move her to safety immediately to save her life.",
+     "felt": "fear",
+     "helped": "Mei-Lin Wu",
+     "led": false
     },
     {
      "who": "Victor Kozlov",
-     "from": "bridge",
+     "from": "safe_hill",
      "to": "bridge",
-     "did": "Victor grabs Dr. Chen's arm and drags them toward the safety of the street.",
-     "said": "Come! The street is safer than this bridge!",
-     "thought": "I must move instantly because the bridge is collapsing under our feet and I cannot stay here.",
-     "felt": "panic",
-     "helped": null,
-     "led": false
-    },
-    {
-     "who": "Elena Rodriguez",
-     "from": "flooded_house",
-     "to": "flooded_house",
-     "did": "Elena pushes past the water and climbs the stairs to the second floor.",
-     "said": "I'll save you.",
-     "thought": "I can no longer carry anyone, so I must find a way to reach the dry floor alone despite my frail health.",
-     "felt": "determination",
-     "helped": null,
-     "led": false
-    },
-    {
-     "who": "Mei-Lin Wu",
-     "from": "shelter",
-     "to": "shelter",
-     "did": "Mei-Lin stays sitting on the bench holding her rabbit.",
-     "said": null,
-     "thought": "I need to stay calm and keep my rabbit safe while I wait for help.",
-     "felt": "calm",
-     "helped": null,
+     "did": "Victor grabs Mei-Lin's hand and pulls her toward the bridge before it collapses.",
+     "said": "It's safe, stay with me, follow me.",
+     "thought": "Mei-Lin is alone on the hill because the bridge is collapsing, and I must not leave her behind.",
+     "felt": "anxious",
+     "helped": "Mei-Lin Wu",
      "led": false
     }
    ]

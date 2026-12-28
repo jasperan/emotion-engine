@@ -1,0 +1,13 @@
+cff-version: 1.2.0
+message: If you use this software, please cite it as below.
+title: EmotionSim
+type: software
+abstract: A simulator that puts a group of people, each played by a language model, in a disaster, and compares runs that differ in one thing.
+authors:
+  - given-names: Nacho
+    family-names: Martínez
+    alias: jasperan
+    affiliation: Oracle
+repository-code: https://github.com/jasperan/emotion-engine
+license: MIT
+version: 0.2.0

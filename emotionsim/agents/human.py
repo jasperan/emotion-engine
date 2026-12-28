@@ -1,7 +1,7 @@
 """Human Agent - roleplays as a person with personality"""
-import random
 from typing import Any, Callable, Awaitable
 
+from emotionsim.core.rng import run_random
 from emotionsim.agents import grounded
 from emotionsim.agents.base import Agent
 from emotionsim.agents.cognitive_engine import CognitiveEngine, CognitivePhase
@@ -211,7 +211,7 @@ class HumanAgent(Agent):
         probability = base_probability + extraversion_mod + neuroticism_mod + leadership_mod + stress_mod + activity_mod + arousal_mod
         probability = max(0.1, min(0.9, probability))  # Clamp between 10% and 90%
 
-        return random.random() < probability
+        return run_random().random() < probability
 
     def _identity_prompt(self) -> str:
         """Who this person is and how they feel right now."""

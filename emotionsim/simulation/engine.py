@@ -19,6 +19,7 @@ from sqlalchemy.future import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from emotionsim.core.config import get_settings
+from emotionsim.core.rng import run_random, use as use_random
 from emotionsim.agents import Agent, EnvironmentAgent, HumanAgent, DesignerAgent, EvaluationAgent
 from emotionsim.llm.base import turn_seed
 from emotionsim.llm.router import LLMRouter, configure_model_routing  # noqa: F401 (LLMRouter is referenced by tests via patch)
@@ -164,6 +165,7 @@ class SimulationEngine:
         # Grounded people (opt-in, see agents/grounded.py)
         self.grounded = settings.grounded_agents_enabled is True
         self._run_seed: int | None = None
+        self._random: random.Random | None = None  # this run's own generator, when seeded
         self.turns_taken: collections.Counter[str] = collections.Counter()  # agent_id -> turns
         self._led_by: dict[str, str] = {}  # helper_id -> person who follows them this step
         self._helped_by: dict[str, str] = {}  # helped_id -> last person who helped them this step
@@ -383,6 +385,8 @@ class SimulationEngine:
 
         # Restore basic state
         self._run_seed = run.seed
+        if run.seed is not None:  # goes on from another sequence than an uninterrupted run
+            self._random = random.Random(f"{run.seed}/{run.current_step}")
         self.current_step = run.current_step
         self.max_steps = run.max_steps
         self.world_state = run.world_state or {
@@ -496,7 +500,7 @@ class SimulationEngine:
         self._run_seed = seed
         self._world_dynamics = world_config.get("dynamics") or None
         if seed is not None:
-            random.seed(seed)
+            self._random = random.Random(seed)
 
         # Create agents from templates
         agent_templates = scenario_config.get("agent_templates", [])
@@ -706,7 +710,15 @@ class SimulationEngine:
         self,
         stream_callback: Callable[[str, str], Awaitable[None]] | None = None,
     ) -> None:
-        """Execute a single simulation step with sequential agent processing"""
+        """Execute a single simulation step, drawing from this run's random numbers"""
+        with use_random(self._random):
+            await self._run_step(stream_callback)
+
+    async def _run_step(
+        self,
+        stream_callback: Callable[[str, str], Awaitable[None]] | None = None,
+    ) -> None:
+        """One step with sequential agent processing"""
         self.current_step += 1
         self.world_state["current_step"] = self.current_step
 
@@ -1942,7 +1954,7 @@ class SimulationEngine:
             for agent_id, agent in self.agents.items()
             if agent.role == "human"
         ]
-        random.shuffle(human_agents)
+        run_random().shuffle(human_agents)
 
         for agent_id, agent in human_agents:
             await self._tick_single_agent(agent_id, agent, step_actions, step_messages, step_events, stream_callback)
@@ -1972,7 +1984,7 @@ class SimulationEngine:
             for agent_id, agent in self.agents.items()
             if agent.role == "human"
         ]
-        random.shuffle(human_agents)
+        run_random().shuffle(human_agents)
 
         if max_parallel <= 1 or len(human_agents) <= 1:
             # Fall back to sequential if parallelism disabled or only one agent

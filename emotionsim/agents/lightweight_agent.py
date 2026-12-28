@@ -6,10 +6,10 @@ to make decisions without any LLM calls, running orders of magnitude faster than
 HumanAgent.
 """
 
-import random
 from dataclasses import dataclass
 from typing import Any
 
+from emotionsim.core.rng import run_random
 from emotionsim.schemas.persona import Persona
 
 
@@ -64,7 +64,7 @@ class LightweightAgent:
         total = sum(probs)
         probs = [p / total for p in probs]
 
-        chosen = random.choices(actions, weights=probs, k=1)[0]
+        chosen = run_random().choices(actions, weights=probs, k=1)[0]
         decision = self._build_decision(
             chosen, world_state, nearby_agents, recent_messages, step
         )
@@ -112,7 +112,7 @@ class LightweightAgent:
         """Build a decision with appropriate details based on action type."""
         if action_type == "speak":
             templates = self._get_speech_templates()
-            message = random.choice(templates)
+            message = run_random().choice(templates)
             return LightweightDecision(
                 action_type="speak",
                 message=message,
@@ -124,14 +124,14 @@ class LightweightAgent:
         elif action_type == "move":
             locations = list(world_state.get("locations", {}).keys())
             other_locations = [loc for loc in locations if loc != self.location]
-            target = random.choice(other_locations) if other_locations else None
+            target = run_random().choice(other_locations) if other_locations else None
             return LightweightDecision(
                 action_type="move",
                 target_location=target,
                 reasoning=f"Exploring (openness={self.persona.openness})",
             )
         elif action_type == "help":
-            target = random.choice(nearby_agents) if nearby_agents else None
+            target = run_random().choice(nearby_agents) if nearby_agents else None
             return LightweightDecision(
                 action_type="help",
                 target_agent=target,

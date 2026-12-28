@@ -78,3 +78,31 @@ async def test_controlling_a_run_that_is_not_going_on_is_an_error(db_session, ac
     with pytest.raises(HTTPException) as refused:
         await control_run(run.id, RunControl(action=action), db_session, TenantScope(None))
     assert refused.value.status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_a_seeded_run_ignores_other_users_of_random(db_session, monkeypatch):
+    """The server's other runs and sockets draw from the global generator all the time."""
+    import random
+
+    from emotionsim.eval.metrics import run_fingerprint
+    from emotionsim.scenarios.rising_flood import get_rising_flood_config
+
+    monkeypatch.setattr(get_settings(), "llm_backend", "stub")
+    prints = []
+    for noise in (0, 7):
+        steps = []
+
+        def on_event(kind, data, steps=steps, noise=noise):
+            for _ in range(noise):
+                random.random()
+            if kind == "step_completed":
+                steps.append(data)
+
+        config = get_rising_flood_config()
+        config["config"]["max_steps"] = 6
+        engine = SimulationEngine(run_id=f"noise-{noise}", db_session=db_session, on_event=on_event)
+        await engine.initialize({**config, "seed": 3})
+        await engine.start()
+        prints.append(run_fingerprint(steps))
+    assert prints[0] == prints[1]

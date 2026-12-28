@@ -21,7 +21,7 @@ export default function DangerWidget() {
     <Widget
       tryThis="Set the hazard to 10: eight steps in the water leave a healthy person with 2 health. Somebody who starts at 6, like Elena, would be out cold after six."
       sources={["emotionsim/simulation/engine.py"]}
-      note="Assumes the hazard stays put and the place has no first aid kit or medical supplies, each of which gives back half a point per step."
+      note="Assumes the hazard stays put. In grounded mode nothing gives health back. In the older default a first aid kit or medical supplies in the place give back half a point per step, which is left out here."
     >
       <div className="grid gap-8 md:grid-cols-[320px_minmax(0,1fr)] md:gap-12">
         <div className="grid gap-4 content-start">

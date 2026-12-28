@@ -11,7 +11,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from emotionsim.agents.cognitive_engine import CognitiveEngine, CognitivePhase  # noqa: E402
-from emotionsim.agents.grounded import condition, situation  # noqa: E402
+from emotionsim.agents.grounded import character, condition, disaster, situation  # noqa: E402
 from emotionsim.agents.human import HumanAgent  # noqa: E402
 from emotionsim.agents.intent_memory import IntentMemory, Plan  # noqa: E402
 from emotionsim.agents.lightweight_agent import LightweightAgent  # noqa: E402
@@ -69,7 +69,7 @@ def cycle(persona, moves):
     return rows
 
 
-def scene_order(people, taken, grounded):
+def scene_order(people, seed, grounded):
     """The order in which the engine gives turns to people who are in one place."""
     order = []
 
@@ -82,21 +82,49 @@ def scene_order(people, taken, grounded):
             for i, p in enumerate(people)
         },
         scene_director=SceneDirector(), grounded=grounded, current_step=1, world_state={},
-        turns_taken={str(i): n for i, n in enumerate(taken)}, on_event=lambda *_: None,
+        _run_seed=seed, on_event=lambda *_: None,
         _tick_single_agent=tick, _update_agents_in_world_state=lambda: None,
     )
+    runtime.place_in_line = lambda agent_id: SimulationEngine.place_in_line(runtime, agent_id)
     asyncio.run(SceneProcessor(runtime).run_single_scene("here", list(runtime.agents), [], [], []))
     return order
 
 
-def danger_cost(hazard, grounded):
-    """Health lost by somebody who stands in a place in danger for one step."""
-    person = SimpleNamespace(role="human", dynamic_state={"location": "here", "health": 10.0, "stress_level": 1})
+def line(names, seed, step=1):
+    """Where the engine puts each of these people in the order of one step."""
+    runtime = SimpleNamespace(
+        _run_seed=seed, current_step=step, agents={str(i): SimpleNamespace(name=n) for i, n in enumerate(names)})
+    return [SimulationEngine.place_in_line(runtime, str(i)) for i in range(len(names))]
+
+
+def turn_orders(names):
+    """The Rising Flood cast in the order of their turns, for seeds 1 to 5 and steps 1 to 8."""
+    orders = []
+    for seed in range(1, 6):
+        orders.append([])
+        for step in range(1, 9):
+            places = line(names, seed, step)
+            orders[-1].append("".join(f"{i + 1:x}" for i in sorted(range(len(names)), key=places.__getitem__)))
+    return orders
+
+
+def one_step(hazard, grounded, danger=True, items=()):
+    """Health and stress added by one step in a place, for somebody at health 5 and stress 5."""
+    person = SimpleNamespace(role="human", dynamic_state={"location": "here", "health": 5.0, "stress_level": 5})
     SimulationEngine._apply_location_health_effects(SimpleNamespace(
         grounded=grounded, agents={"a": person},
-        world_state={"hazard_level": hazard, "locations": {"here": {"hazard_affected": True}}},
+        world_state={"hazard_level": hazard, "locations": {"here": {"hazard_affected": danger, "items": list(items)}}},
     ))
-    return 10.0 - person.dynamic_state["health"]
+    return person.dynamic_state["health"] - 5.0, person.dynamic_state["stress_level"] - 5
+
+
+def environment_prompt(scenario):
+    """What the environment reads in grounded mode while the whole cast is on the map."""
+    world = {
+        **scenario.config.initial_state, "current_step": 1,
+        "agents": {str(i): t.persona.model_dump() for i, t in enumerate(scenario.agent_templates) if t.persona},
+    }
+    return disaster(SimpleNamespace(situation=scenario.description, told=[]), world)
 
 
 def perceptions(scenario, rng):
@@ -130,10 +158,11 @@ def perceptions(scenario, rng):
         agent = SimpleNamespace(id=me, dynamic_state=people[me], grounded_history=[], grounded_plan="", _action_feedback=[])
         world = {
             "current_step": 1, "agents": people, "locations": locations,
+            "_just_arrived": rng.random() < 0.3,
             "_cast": {str(i): f"{p.age}, {p.occupation.lower()}" for i, p in enumerate(personas)},
         }
         cases.append({
-            "me": int(me), "speaker": int(speaker), "people": list(people.values()),
+            "me": int(me), "led": world["_just_arrived"], "speaker": int(speaker), "people": list(people.values()),
             "danger": [name for name, place in locations.items() if place["hazard_affected"]],
             "text": situation(agent, world, messages),
         })
@@ -154,6 +183,7 @@ def main():
             "traits": traits, "happened": happened, "others": others, "moves": moves,
             "respond": respond_probability(agent, happened, others),
             "prompt": agent.get_system_prompt(),
+            "character": character(persona, []),
             "think": mechanics.think_prompt_additions(),
             "constraints": mechanics.plan_constraints_text(),
             "urgency": mechanics.urgency_modifier(),
@@ -175,10 +205,11 @@ def main():
         after = [p["stress_level"] for p in people]
         for event in EmotionContagion().propagate(list(agents), agents, trust_fn=lambda *_: trust):
             after[int(event.target_id)] = event.target_stress_after
-        taken = [rng.randint(0, 3) for _ in people]
+        seed = rng.randint(1, 10_000)
         contagion.append({
-            "people": people, "trust": trust, "after": after, "taken": taken,
-            "order": scene_order(people, taken, False), "grounded_order": scene_order(people, taken, True),
+            "people": people, "trust": trust, "after": after,
+            "line": line([str(i) for i in range(size)], seed),
+            "order": scene_order(people, seed, False), "grounded_order": scene_order(people, seed, True),
         })
         dials = {"influence": rng.random(), "bias": rng.random(), "speed": rng.random(), "trust": trust}
         listener, speaker = rng.uniform(-1, 1), rng.uniform(-1, 1)
@@ -201,7 +232,10 @@ def main():
         "danger": [k for k, v in scenario.config.initial_state["locations"].items() if v["hazard_affected"]],
         "conditions": [[condition({"health": h, "stress_level": s}) for s in range(1, 11)] for h in range(11)],
         "perceptions": perceptions(scenario, rng),
-        "costs": [[danger_cost(h, grounded) for h in range(11)] for grounded in (False, True)],
+        "steps_in_danger": [[one_step(h, grounded) for h in range(11)] for grounded in (False, True)],
+        "beside_first_aid": [one_step(5, grounded, danger=False, items=["first_aid_kit"]) for grounded in (False, True)],
+        "turn_orders": turn_orders([t.name for t in scenario.agent_templates if t.role == "human"]),
+        "environment": environment_prompt(scenario),
         "reply": normalize_reply(),
     }))
 

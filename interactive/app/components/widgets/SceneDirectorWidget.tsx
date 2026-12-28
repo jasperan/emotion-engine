@@ -2,25 +2,29 @@
 
 import { useState } from "react";
 import { respondProbability, sceneTurns } from "../../lib/engine.ts";
-import { CAST, PLACES, placeName, type Person } from "../../lib/riverside.ts";
+import { CAST, PLACES, TURN_ORDER, placeName, type Person } from "../../lib/riverside.ts";
 import DistrictMap from "../DistrictMap";
-import { Check, Widget } from "./parts";
+import { Check, Slider, Widget } from "./parts";
 
+const STEPS = TURN_ORDER[0].length;
 const NOBODY_YET = CAST.map(() => 0);
 
 export default function SceneDirectorWidget() {
   const [people, setPeople] = useState(CAST);
   const [selected, setSelected] = useState(4);
   const [grounded, setGrounded] = useState(true);
+  const [seed, setSeed] = useState(1);
   const [step, setStep] = useState(1);
-  /** How many turns each person has had. */
+  /** How many turns each person had before this step. */
   const [record, setRecord] = useState(NOBODY_YET);
   const mover = people[selected - 1];
 
   const turnsTaken = (p: Person) => record[p.n - 1];
+  const line = TURN_ORDER[seed - 1][step - 1];
+  const placeInLine = (p: Person) => line.indexOf(p.n.toString(16));
   const scenes = PLACES.map((place) => ({
     place,
-    ...sceneTurns(people.filter((p) => p.location === place), grounded ? turnsTaken : undefined),
+    ...sceneTurns(people.filter((p) => p.location === place), grounded ? placeInLine : undefined),
   })).filter((scene) => scene.acting.length > 0);
   const acting = new Set(scenes.flatMap((scene) => scene.acting.map((p) => p.n)));
 
@@ -36,8 +40,8 @@ export default function SceneDirectorWidget() {
 
   return (
     <Widget
-      tryThis="Four people start in the shelter, and all four act. Now untick grounded mode and run a few steps: number 9, dashed, never gets a turn, and the others have to beat the odds."
-      sources={["emotionsim/simulation/scene_director.py", "emotionsim/simulation/scene_processor.py", "emotionsim/agents/human.py"]}
+      tryThis="Four people start in the shelter, and all four act. Go to the next step and they act in another order. Now untick grounded mode and go on a few steps: number 9, dashed, never gets a turn, and the others have to beat the odds."
+      sources={["emotionsim/simulation/scene_director.py", "emotionsim/simulation/scene_processor.py", "emotionsim/simulation/engine.py", "emotionsim/agents/human.py"]}
       note="The percentages of the older default assume something has already happened this step. In a run people walk one place at a time; here you can put them anywhere."
     >
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_400px]">
@@ -58,9 +62,16 @@ export default function SceneDirectorWidget() {
         </div>
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mb-4">
-            <button type="button" className="btn btn-primary" onClick={nextStep}>Run step {step}</button>
+            <button type="button" className="btn btn-primary" disabled={step === STEPS} onClick={nextStep}>Next step</button>
+            <span className="text-sm tabular-nums" aria-live="polite">Step {step} of {STEPS}</span>
+            <button type="button" className="btn" disabled={step === 1} onClick={restart}>Start over</button>
             <Check label="Grounded mode" checked={grounded} onChange={(on) => { setGrounded(on); restart(); }} />
           </div>
+          {grounded && (
+            <div className="mb-4">
+              <Slider label="Seed" min={1} max={TURN_ORDER.length} value={seed} onChange={(value) => { setSeed(value); restart(); }} />
+            </div>
+          )}
           {scenes.map((scene) => (
             <div key={scene.place} className="py-3 border-t border-border text-sm">
               <p className="text-muted mb-1 first-letter:uppercase">{placeName(scene.place)}</p>

@@ -9,7 +9,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import * as engine from "../app/lib/engine.ts";
-import { CAST, DANGER, NEARBY, PEOPLE, SCENE } from "../app/lib/riverside.ts";
+import { CAST, DANGER, NEARBY, PEOPLE, PLACES, SCENE, TURN_ORDER } from "../app/lib/riverside.ts";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const venv = `${root}.venv/bin/python`;
@@ -31,6 +31,7 @@ test("traits: chances, limits and prompt lines", () => {
     assert.ok(p.constraints.includes(engine.planLines(p.traits).join(" ")));
     assert.ok(p.prompt.includes(`Your personality:\n${engine.personalityLines(p.traits).join("\n")}\n`));
     assert.ok(p.prompt.includes(engine.stressLine(p.traits.stress_level)));
+    assert.equal(engine.characterLines(p.traits).join("\n"), p.character);
   }
 });
 
@@ -48,14 +49,24 @@ test("what a grounded person is told, word for word", () => {
   for (const c of ref.perceptions) {
     const people = PEOPLE.map((p, i) => ({ ...p, ...c.people[i] }));
     const told = engine.situation(
-      people[c.me], people, SCENE, new Set(c.danger), "The water rises.", { from: people[c.speaker], words: "This way!" },
+      people[c.me], people, SCENE, new Set(c.danger), "The water rises.", { from: people[c.speaker], words: "This way!" }, c.led,
     );
     assert.equal(told, c.text);
   }
 });
 
 test("what a step in danger costs", () => {
-  ref.costs.forEach((costs, grounded) => costs.forEach((cost, hazard) => close(engine.dangerCost(hazard, grounded === 1), cost)));
+  ref.steps_in_danger.forEach((steps, grounded) => steps.forEach(([health], hazard) => close(engine.dangerCost(hazard, grounded === 1), -health)));
+});
+
+test("in grounded mode danger adds no stress and nothing heals", () => {
+  assert.ok(ref.steps_in_danger[1].every(([, stress]) => stress === 0));
+  assert.deepEqual(ref.beside_first_aid, [[0.5, 0], [0, 0]]);
+});
+
+test("the grounded environment reads about places, not about people", () => {
+  for (const place of PLACES) assert.ok(ref.environment.includes(`- ${place} (`), place);
+  for (const { short } of PEOPLE) assert.ok(!ref.environment.includes(short), short);
 });
 
 test("contagion and the order of turns", () => {
@@ -64,7 +75,7 @@ test("contagion and the order of turns", () => {
     assert.deepEqual(engine.contagionStep(c.people, stress, c.trust), c.after);
     const order = (turns) => turns.acting.map((p) => c.people.indexOf(p));
     assert.deepEqual(order(engine.sceneTurns(c.people)), c.order);
-    assert.deepEqual(order(engine.sceneTurns(c.people, (p) => c.taken[c.people.indexOf(p)])), c.grounded_order);
+    assert.deepEqual(order(engine.sceneTurns(c.people, (p) => c.line[c.people.indexOf(p)])), c.grounded_order);
   }
 });
 
@@ -108,6 +119,7 @@ test("a reply becomes actions, one broadcast and a stress level", () => {
 test("the Rising Flood cast and map", () => {
   assert.deepEqual(NEARBY, ref.places);
   assert.deepEqual(DANGER, ref.danger);
+  assert.deepEqual(TURN_ORDER, ref.turn_orders);
   assert.equal(CAST.length, ref.cast.length);
   CAST.forEach((person, i) => {
     const original = ref.cast[i];

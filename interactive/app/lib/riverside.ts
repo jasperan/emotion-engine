@@ -62,6 +62,16 @@ export const CAST: Person[] = [
   { ...PEOPLE[1], n: 10, short: "Marcus (copy)", age: 30 },
 ];
 
+/** Who goes before whom in grounded mode: SimulationEngine.place_in_line for this cast. One line per
+    seed from 1, one word per step from 1, one hexadecimal digit per person (a is number 10). */
+export const TURN_ORDER: string[][] = [
+  "98a6425137 87149a3625 289735164a 7395a81462 5a64173892 3a52479816 69a2417358 538417962a",
+  "a962371458 89452136a7 768a953412 6394a15782 462a751893 42a5619873 975648a321 5472a89613",
+  "43589a2671 8a16345297 5914376a28 49158326a7 925468137a 283451796a 45192678a3 97825a1643",
+  "31a2874569 a948316275 3a62418975 54182397a6 a648729315 612a387954 3519642a78 932715a684",
+  "316a897254 3486a72159 13a5769284 2851739a46 298a157643 158a739246 9183a76425 a426871539",
+].map((line) => line.split(" "));
+
 /** What there is to see at each place. Grounded mode leaves out every sentence that names somebody. */
 export const SCENE: Record<string, Place> = {
   shelter: {

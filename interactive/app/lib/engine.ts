@@ -75,6 +75,19 @@ export function condition(health: number, stress: number): string {
   return body ? `${body}, ${mind}` : mind;
 }
 
+/** character(): the traits only grounded mode turns into sentences. Middling scores say nothing. */
+export function characterLines(p: Traits): string[] {
+  const lines: string[] = [];
+  const add = (value: number, low: string, high: string) => {
+    if (value <= 3) lines.push(low);
+    else if (value >= 7) lines.push(high);
+  };
+  add(p.openness, "You trust what you know. New ideas have to wait.", "You try things nobody has tried before.");
+  add(p.risk_tolerance, "You avoid risk. You would rather wait than gamble.", "You take risks other people would not.");
+  add(p.empathy_level, "Other people's pain does not move you much.", "Other people's pain reaches you at once.");
+  return lines;
+}
+
 export interface Bystander {
   name: string;
   age: number;
@@ -104,6 +117,8 @@ export function situation(
   danger: Set<string>,
   narration: string,
   shout?: { from: Bystander; words: string },
+  /** Somebody led them here before their own turn, so they have changed place already. */
+  led = false,
 ): string {
   const label = (place: string) => place.replaceAll("_", " ");
   const here = me.location;
@@ -121,7 +136,9 @@ export function situation(
       ? "This place is in danger: every step you stay costs you health."
       : "This place is out of danger: nothing happens to you while you stay.",
     `You: health ${pyRound(me.health)}/10, stress ${pyRound(me.stress_level)}/10.`,
-    "\nPlaces you can reach from here:",
+    led
+      ? "\nYou were brought here in this step, so you cannot go anywhere else until the next one. Next to here:"
+      : "\nPlaces you can reach from here:",
   );
   for (const name of places[here].nearby) {
     const there = people.filter((p) => p.location === name).map((p) => `${p.name} (${condition(p.health, p.stress_level)})`);
@@ -240,16 +257,16 @@ export function runCycle(p: Traits, moves: boolean[]): CycleRow[] {
 export const SCENE_MAX_TURNS = 3;
 
 /** Turn order at one location: most extraverted first, then cast order, cut at three.
-    Grounded mode passes how many turns each person has had. Then nobody is cut, and whoever
-    has had the fewest goes first. */
+    Grounded mode passes where each person comes in the line drawn for this step. Then nobody
+    is cut and no trait counts. */
 export function sceneTurns<T extends { extraversion: number }>(
   here: T[],
-  turnsTaken?: (person: T) => number,
+  placeInLine?: (person: T) => number,
 ): { acting: T[]; skipped: T[] } {
   if (here.length < 2) return { acting: here, skipped: [] };
+  if (placeInLine) return { acting: [...here].sort((a, b) => placeInLine(a) - placeInLine(b)), skipped: [] };
   const first = here.reduce((best, p) => (p.extraversion > best.extraversion ? p : best));
   const order = [first, ...here.filter((p) => p !== first)];
-  if (turnsTaken) return { acting: order.sort((a, b) => turnsTaken(a) - turnsTaken(b)), skipped: [] };
   return { acting: order.slice(0, SCENE_MAX_TURNS), skipped: order.slice(SCENE_MAX_TURNS) };
 }
 

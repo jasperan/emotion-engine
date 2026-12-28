@@ -262,6 +262,8 @@ func (m AnalyticsModel) summary(sel api.RunResponse, w, h int) string {
 	}
 	if len(lines) == 1 {
 		lines = []string{theme.MutedText.Render("No other completed run of this scenario yet, so there is nothing to compare with.")}
+	} else {
+		lines = append(lines, theme.MutedText.Render(c.Cut("Each run had its own disaster. For a fair comparison: emotionsim whatif", iw)))
 	}
 	if !sel.CreatedAt.IsZero() {
 		lines = append(lines, theme.MutedText.Render("started "+when(sel)))

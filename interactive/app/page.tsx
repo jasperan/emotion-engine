@@ -38,20 +38,23 @@ const NAV = [
 const MODES: [string, ReactNode, ReactNode][] = [
   ["Where you get it", <><code>emotionsim whatif</code> always, <code>emotionsim run --grounded</code>, and new runs in the dashboard and the terminal client</>, <><code>emotionsim run</code> on its own</>],
   ["What a person knows", "What they can see and hear from where they stand", "Everything: every place, and where everybody is"],
-  ["Model calls per turn", "One", "One to three: think, plan, act"],
+  ["What the environment knows", "The situation, the hazard and the places, not who is where", "The hazard, the places and the last few messages"],
+  ["Model calls per turn", "One", "One to three: think, plan, act. Every fifth step one more, to sum up"],
   ["Who acts", "Everybody, once per step", "At most three per place, if they beat the odds"],
+  ["Who goes first", "Drawn from the seed, new every step", "The most extraverted, then cast order"],
   ["Who hears you", "People in the same place and next door", "Everybody"],
   ["Helping somebody", "Calms them, earns trust, and they come along if you move", "Is logged and changes nothing"],
   ["A step in danger", "Costs up to 1 health of 10", "Costs up to 0.3 health of 10"],
+  ["Getting health back", "Never", "Half a point per step next to a first aid kit or medical supplies"],
   ["The hazard level", "Moves by at most 2 of 10 per step", "Is whatever the model says"],
   ["The seed", "Fixes the engine’s dice and is passed to the model", "Fixes the engine’s dice only"],
 ];
 
 const STEPS: [string, string][] = [
-  ["The environment moves on", "One model call. It reads who is where and in what shape, says what people see and hear, sets the hazard level and lists the places in danger. A place that was once in danger stays in danger."],
-  ["Danger costs health", "Plain arithmetic: whoever stands in one of those places loses a tenth of the hazard level. At 0 health a person takes no more turns, but others can still move them."],
-  ["People act, place by place", "One model call each, one after another, so the second speaker has heard the first."],
-  ["The engine decides what happens", "After each answer. You can walk to a neighboring place, and help somebody who is with you. You change place once per step, on foot or led by somebody."],
+  ["The environment moves on", "One model call. It reads the situation, the hazard level, the places and what it told before. It is not told where anybody is, so the disaster does not react to people. It says what people see and hear, sets the hazard level and lists the places in danger. A place in danger stays in danger."],
+  ["Danger costs health", "Plain arithmetic: whoever stands in one of those places loses a tenth of the hazard level. Nothing gives health back. At 0 health a person takes no more turns, but others can still move them."],
+  ["People act, place by place", "One model call each, one after another in an order drawn from the seed, so the second speaker has heard the first."],
+  ["The engine decides what happens", "After each answer. You can walk to a neighboring place, and help somebody who is with you. You change place once per step, on foot or led by somebody. If you are led somewhere before your own turn, you are told that you cannot go further in this step."],
   ["Stress spreads, opinions shift", "Between people who ended up in the same place, by the arithmetic further down."],
   ["The step is saved", "Places, health, stress, speech and private thoughts. That is what a replay reads."],
 ];
@@ -151,7 +154,7 @@ export default function Home() {
           <p>
             Before a person decides, the engine writes down what they could know: the place, who is with them,
             who and how safe it is next door, what was said within earshot. Nothing else reaches the model, apart
-            from who they are and how they feel. Press a person to read the scene through their eyes.
+            from who they are, what they want and how they feel. Press a person to read the scene through their eyes.
           </p>
           <PerceptionWidget />
         </section>
@@ -176,9 +179,10 @@ export default function Home() {
           <Mode of="both" />
           <h2>Everybody gets a turn, or only three</h2>
           <p>
-            People in the same place act one after another, the most extraverted first, the rest in cast order.
-            In grounded mode everybody acts once per step, and whoever has had fewer turns so far moves to the
-            front. The older default stops after three, and those three still have to beat their{" "}
+            People in the same place act one after another. In grounded mode everybody acts once per step, in an
+            order drawn from the seed: it changes every step and no trait decides it. The older default starts
+            with the most extraverted, goes on in cast order and stops after three. Those three still have to
+            beat their{" "}
             <a className="text-link" href="#personality">chance of acting</a>.
           </p>
           <SceneDirectorWidget />
@@ -190,7 +194,7 @@ export default function Home() {
           <p>
             The model says which places are in danger and how high the hazard is. What that does to people is
             arithmetic: each step in such a place takes a tenth of the hazard level, so 1 health of 10 at hazard
-            10. It also adds a little stress.
+            10. A place in danger stays in danger, and lost health does not come back.
           </p>
           <DangerWidget />
         </section>
@@ -199,9 +203,8 @@ export default function Home() {
           <Mode of="grounded" />
           <h2>One step, in order</h2>
           <p>
-            Ten people and the environment make 11 model calls per step, so 8 steps take about 90, and one more
-            per person every fifth step to sum up what they learned. After the last step <code>run</code> asks the
-            model for its opinion of the run. <code>whatif</code> does not: it only counts.
+            Ten people and the environment make 11 model calls per step, so 8 steps take 88. After the last step{" "}
+            <code>run</code> asks the model for its opinion of the run. <code>whatif</code> does not: it only counts.
           </p>
           <ol className="mt-8 border-t border-border">
             {STEPS.map(([title, text], i) => (
@@ -255,7 +258,7 @@ export default function Home() {
         </section>
 
         <section id="personality" className="section">
-          <Mode of="older" />
+          <Mode of="both" />
           <h2>A trait is a number, then a sentence</h2>
           <p>
             Everyone has five personality traits and a few habits, scored 1 to 10. In both modes some of them

@@ -290,6 +290,7 @@ def create_bushfire_scenario(num_agents: int = 12) -> ScenarioCreate:
     agent_templates.append(AgentConfig(
         name="Bushfire System",
         role="environment",
+        environment_type="bushfire",
         model_id="gemma3",
         provider="ollama",
         goals=[

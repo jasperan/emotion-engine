@@ -24,6 +24,7 @@ IDENTITY_GATED_FLAGS = (
     "rumor_distortion_enabled",
     "dynamic_spawning_enabled",
     "theory_of_mind_enabled",
+    "grounded_agents_enabled",
 )
 OPT_IN_FLAGS = IDENTITY_GATED_FLAGS + ("graph_memory_enabled",)
 
@@ -53,6 +54,8 @@ def test_opt_in_flags_are_read_with_an_identity_check():
         for node in ast.walk(tree):
             if not (isinstance(node, ast.Attribute) and node.attr in IDENTITY_GATED_FLAGS):
                 continue
+            if isinstance(node.ctx, ast.Store):
+                continue  # switching the feature on, not reading it
             if isinstance(node.value, ast.Name) and node.value.id == "self":
                 continue  # agent/engine instance attribute, not the Settings field
             checked += 1

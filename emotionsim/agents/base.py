@@ -186,6 +186,11 @@ class Agent(ABC):
 
         return None
 
+    def _reported_stress(self, raw: dict) -> Any:
+        """Stress the model reported, kept on the 1-10 scale."""
+        level = raw.get("stress_level", self.dynamic_state.get("stress_level", 5))
+        return max(1, min(10, level)) if isinstance(level, (int, float)) else self.dynamic_state.get("stress_level", 5)
+
     def _normalize_response(self, raw: dict) -> dict:
         """Convert new cinematic schema to AgentResponse-compatible format."""
         # Already old format; pass through
@@ -193,6 +198,8 @@ class Agent(ABC):
             return raw
         # New cinematic schema
         actions = []
+        if isinstance(raw.get("helps"), str) and raw["helps"].strip():
+            actions.append({"action_type": "help", "target": raw["helps"], "parameters": {}})
         if raw.get("move_to"):
             actions.append({"action_type": "move", "target": raw["move_to"], "parameters": {}})
         speech = raw.get("speech")
@@ -202,12 +209,13 @@ class Agent(ABC):
         return {
             "actions": actions,
             "message": message,
-            "state_changes": {"stress_level": raw.get("stress_level", self.dynamic_state.get("stress_level", 5))},
+            "state_changes": {"stress_level": self._reported_stress(raw)},
             "reasoning": raw.get("thought", ""),
             "_cinematic": {
                 "action": raw.get("action", ""),
                 "thought": raw.get("thought", ""),
                 "emotion": raw.get("emotion", ""),
+                "plan": raw.get("plan", ""),
             }
         }
 

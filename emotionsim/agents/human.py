@@ -2,6 +2,7 @@
 import random
 from typing import Any, Callable, Awaitable
 
+from emotionsim.agents import grounded
 from emotionsim.agents.base import Agent
 from emotionsim.agents.cognitive_engine import CognitiveEngine, CognitivePhase
 from emotionsim.agents.graph_memory import GraphMemory
@@ -81,6 +82,10 @@ class HumanAgent(Agent):
 
         # Theory of Mind: beliefs about other agents (opt-in, see theory_of_mind.py)
         self.theory_of_mind = None
+
+        # Own past turns, shown back to the person in grounded mode (see grounded.py)
+        self.grounded_history: list[str] = []
+        self.grounded_plan: str = ""
 
         # Continuous emotion dimensions (valence/arousal) — off by default
         # (EMOTION_DIMENSIONS_ENABLED=false keeps the default path byte-identical).
@@ -208,8 +213,8 @@ class HumanAgent(Agent):
 
         return random.random() < probability
 
-    def get_system_prompt(self) -> str:
-        """Generate cinematic screenplay-style system prompt."""
+    def _identity_prompt(self) -> str:
+        """Who this person is and how they feel right now."""
         p = self.persona
 
         # Translate Big Five into human voice
@@ -254,17 +259,21 @@ Your personality:
 Right now:
 {state_str}
 
-You are living through a disaster. Every second matters.
+You are living through a disaster. Every second matters."""
+
+    def get_system_prompt(self) -> str:
+        """Generate cinematic screenplay-style system prompt."""
+        return self._identity_prompt() + """
 
 Respond ONLY as JSON — no markdown, no extra text:
-{{
+{
   "action": "<what you physically do — one sentence, third person, like a stage direction>",
   "speech": "<exactly what you say out loud — or null if you stay silent>",
   "thought": "<your private inner thought — raw, unfiltered>",
   "emotion": "<one or two words: your dominant emotion right now>",
   "move_to": "<location name to move to — or null to stay>",
   "stress_level": <1-10 integer>
-}}
+}
 
 Rules:
 - speech must be what your character would ACTUALLY SAY in this moment — specific, in-character, urgent
@@ -507,6 +516,12 @@ Your inventory: {inv_str}
         if self.background:
             return await self._background_tick(world_state, messages, current_step=world_state.get("current_step", 0))
 
+        from emotionsim.core.config import get_settings
+
+        grounded_view: str | None = None
+        if get_settings().grounded_agents_enabled is True:
+            grounded_view = grounded.situation(self, world_state, messages)
+
         self._maybe_init_emotion_dimensions()
         if self.emotion_dimensions_enabled:
             # Did someone help me this step? Did I observe danger?
@@ -532,8 +547,12 @@ Your inventory: {inv_str}
         intent = self.agent_memory.intent
         current_step = world_state.get("current_step", 0)
 
-        # 4. Determine which cognitive phases to run
-        phases = self._cognitive_engine.determine_phases(intent, current_step)
+        # 4. Determine which cognitive phases to run. A grounded person thinks, plans and
+        # acts in one answer: what they decide then rests on what they perceive, not on an
+        # earlier guess about it.
+        phases = (
+            self._cognitive_engine.determine_phases(intent, current_step) if grounded_view is None else ()
+        )
 
         # 5. THINK phase
         assessment = None
@@ -566,15 +585,18 @@ Your inventory: {inv_str}
             intent.set_plan(plan)
 
         # 7. ACT phase (always runs)
-        system_prompt = self.get_system_prompt()
-        context = self.build_context(
-            world_state, messages, step_actions, step_messages, step_events
-        )
-
-        # Prepend plan context
-        plan_context = intent.get_context_string()
-        if plan_context:
-            context = plan_context + "\n\n" + context
+        if grounded_view is not None:
+            system_prompt = f"{self._identity_prompt()}\n\n{grounded.ACT_FORMAT}"
+            context = grounded_view
+        else:
+            system_prompt = self.get_system_prompt()
+            context = self.build_context(
+                world_state, messages, step_actions, step_messages, step_events
+            )
+            # Prepend plan context
+            plan_context = intent.get_context_string()
+            if plan_context:
+                context = plan_context + "\n\n" + context
 
         # Prepend graph-backed memory context (relevance recall, MiroFish)
         graph_context = await self._recall_graph_context(world_state, messages)
@@ -633,6 +655,12 @@ Your inventory: {inv_str}
 
         # Parse response
         agent_response = self.parse_llm_response(response)
+        if grounded_view is not None:
+            if agent_response.message:
+                agent_response.message.content = grounded.spoken_words(agent_response.message.content)
+            speech = agent_response.message.content if agent_response.message else None
+            self._last_cinematic = {**getattr(self, "_last_cinematic", {}), "speech": speech}
+            grounded.remember_turn(self, current_step, self.dynamic_state.get("location", "unknown"))
 
         # Emotion dimensions: pull toward the LLM-stated dominant emotion.
         self._apply_emotion_pull()

@@ -42,6 +42,8 @@ class StubDiffTracker:
 
 
 class StubRuntime:
+    grounded = False
+
     def __init__(self, movement_result: bool = True) -> None:
         self.coordinator = StubCoordinator()
         self.diff_tracker = StubDiffTracker()

@@ -1,6 +1,7 @@
 """Environment Agent - controls world state and hazards"""
 from typing import Any
 
+from emotionsim.agents import grounded
 from emotionsim.agents.base import Agent
 
 
@@ -117,9 +118,24 @@ Recent Agent Actions:
 
         # Add recent relevant actions from messages
         for msg in messages[-5:]:  # Last 5 messages
-            sender = msg.get("from_agent", "Unknown")
+            sender = msg.get("from_agent_name") or msg.get("from_agent", "Unknown")
             content = msg.get("content", "")
             context += f"- {sender}: {content}\n"
+
+        from emotionsim.core.config import get_settings
+
+        if get_settings().grounded_agents_enabled is True:
+            context += f"""
+People:
+{grounded.people_report(world_state)}
+
+Places in danger: {', '.join(n for n, p in locations.items() if p.get('hazard_affected')) or 'none'}
+
+Rules: use only the place names and people listed above. The hazard level moves by at most 2 per
+step. An "affect_agent" action needs a cause in that person's place; use "health_delta" (-2 to 2)
+and "stress_delta" (-3 to 3) only. Narrate what changed in at most two short sentences: what people
+there would see and hear. Name no one, and never call them agents.
+"""
 
         context += """
 Based on the current state and agent actions, determine:

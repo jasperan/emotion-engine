@@ -15,7 +15,7 @@ import logging
 import httpx
 from typing import Any, Callable, Awaitable
 
-from emotionsim.llm.base import LLMClient, LLMMessage, LLMResponse
+from emotionsim.llm.base import LLMClient, LLMMessage, LLMResponse, next_seed
 from emotionsim.core.config import get_settings
 
 logger = logging.getLogger(__name__)
@@ -167,6 +167,9 @@ class VLLMClient(LLMClient):
             "max_tokens": max_tokens,
             "stream": bool(stream_callback),
         }
+        seed = next_seed()
+        if seed is not None:
+            payload["seed"] = seed
 
         # Disable thinking for qwen3.5 models
         if "qwen3" in model.lower():

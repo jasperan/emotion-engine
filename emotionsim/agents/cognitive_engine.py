@@ -9,7 +9,7 @@ from emotionsim.agents.intent_memory import IntentMemory, Plan
 from emotionsim.agents.personality_mechanics import PersonalityMechanics
 from emotionsim.schemas.persona import Persona
 from emotionsim.llm.base import LLMMessage, LLMResponse
-from emotionsim.llm.schemas import PlanResponse, ThinkResponse, validate_content
+from emotionsim.llm.schemas import PlanResponse, ThinkResponse, extract_json_text, validate_content
 
 
 class CognitivePhase(Enum):
@@ -128,7 +128,7 @@ class CognitiveEngine:
     def _parse_think_response(self, content: str) -> dict[str, Any]:
         """Parse LLM JSON response, falling back to defaults."""
         try:
-            data = json.loads(content)
+            data = json.loads(extract_json_text(content) or "")
             return {
                 "urgency": data.get("urgency", "medium"),
                 "assessment": data.get("assessment", "Situation unclear."),
@@ -241,8 +241,8 @@ class CognitiveEngine:
         patience = self.mechanics.deadline_patience()
 
         try:
-            data = json.loads(content)
-            steps = data.get("steps", ["Take immediate protective action"])
+            data = json.loads(extract_json_text(content) or "")
+            steps = data.get("steps") or ["Take immediate protective action"]
             # Cap steps at personality limit
             steps = steps[:max_steps]
 

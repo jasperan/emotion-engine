@@ -264,6 +264,7 @@ def create_iceland_volcano_scenario(num_agents: int = 11) -> ScenarioCreate:
     agent_templates.append(AgentConfig(
         name="Volcanic Environment",
         role="environment",
+        environment_type="volcanic eruption",
         model_id="gemma3",
         provider="ollama",
         goals=[

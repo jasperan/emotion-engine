@@ -177,6 +177,7 @@ def create_rising_flood_scenario(num_agents: int = 10) -> ScenarioCreate:
     agent_templates.append(AgentConfig(
         name="Flood System",
         role="environment",
+        environment_type="flood",
         model_id="gemma3",
         provider="ollama",
         goals=[

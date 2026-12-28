@@ -265,6 +265,7 @@ def create_sinking_ship_scenario(num_agents: int = 12) -> ScenarioCreate:
     agent_templates.append(AgentConfig(
         name="Ship Environment",
         role="environment",
+        environment_type="ship sinking",
         model_id="gemma3",
         provider="ollama",
         goals=[

@@ -43,6 +43,10 @@ class SceneProcessor:
         except ValueError:
             return
         ordered = [initiator_id] + [a for a in available if a != initiator_id]
+        if rt.grounded:
+            # Whoever has had the fewest turns goes first; without this, only the
+            # first few people in a crowded place would ever act.
+            ordered.sort(key=lambda aid: rt.turns_taken[aid])
         turn_ids = ordered[:rt.scene_director.max_turns]
 
         # Inject scene context into world state so agents know who is present

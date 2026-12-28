@@ -10,6 +10,7 @@ import collections
 import logging
 import random
 import time
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from typing import Any, Callable, Awaitable
 from enum import Enum
@@ -19,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from emotionsim.core.config import get_settings
 from emotionsim.agents import Agent, EnvironmentAgent, HumanAgent, DesignerAgent, EvaluationAgent
+from emotionsim.llm.base import turn_seed
 from emotionsim.llm.router import LLMRouter, configure_model_routing  # noqa: F401 (LLMRouter is referenced by tests via patch)
 from emotionsim.simulation.message_bus import MessageBus
 from emotionsim.simulation.conversation import ConversationManager, ConversationState
@@ -59,6 +61,18 @@ def normalize_item_name(item: Any) -> str:
     return name if name is not None else item
 
 
+def _bounded_effect(params: dict[str, Any]) -> dict[str, float]:
+    """Keep what the environment may do to one person in one step within limits."""
+    limits = {"health_delta": 2.0, "stress_delta": 3.0}
+    bounded = {}
+    for key, limit in limits.items():
+        try:
+            bounded[key] = max(-limit, min(limit, float(params[key])))
+        except (KeyError, TypeError, ValueError):
+            continue
+    return bounded
+
+
 class SimulationState(str, Enum):
     """Current state of the simulation engine"""
     IDLE = "idle"
@@ -77,6 +91,9 @@ class SimulationEngine:
 
     #: Hard cap on simulation steps to guarantee termination of the tick loop.
     MAX_SAFETY_STEPS = 1000
+
+    #: People know only what they can perceive (GROUNDED_AGENTS_ENABLED, read at construction).
+    grounded: bool = False
 
     def __init__(
         self,
@@ -100,6 +117,9 @@ class SimulationEngine:
             "resources": [],
             "events": [],
         }
+
+        # How the environment evolves, from the scenario's world config
+        self._world_dynamics: dict[str, Any] | None = None
 
         # Agents
         self.agents: dict[str, Agent] = {}
@@ -140,6 +160,17 @@ class SimulationEngine:
         # === NEW: Symphony/Pi-inspired systems ===
         settings = get_settings()
         self._settings = settings
+
+        # Grounded people (opt-in, see agents/grounded.py)
+        self.grounded = settings.grounded_agents_enabled is True
+        self._run_seed: int | None = None
+        self.turns_taken: collections.Counter[str] = collections.Counter()  # agent_id -> turns
+        self._led_by: dict[str, str] = {}  # helper_id -> person who follows them this step
+        self._helped_by: dict[str, str] = {}  # helped_id -> last person who helped them this step
+        self._moved: set[str] = set()  # people who changed place this step: one move each
+
+        # Ask the model for a written evaluation when the run ends
+        self.evaluate_on_completion = True
 
         # Knowledge graph id for graph-backed agent memory (set when enabled)
         self._graph_id: str | None = None
@@ -351,6 +382,7 @@ class SimulationEngine:
             raise ValueError(f"Run {self.run_id} not found in database")
 
         # Restore basic state
+        self._run_seed = run.seed
         self.current_step = run.current_step
         self.max_steps = run.max_steps
         self.world_state = run.world_state or {
@@ -425,10 +457,10 @@ class SimulationEngine:
             self.message_bus.restore_message(bus_msg)
 
         # Initialize coordinator with shared goals
-        all_goals = set()
+        all_goals: dict[str, None] = {}  # insertion order: a set would differ between processes
         for agent in self.agents.values():
             if agent.role == "human" and hasattr(agent, 'goals'):
-                all_goals.update(agent.goals)
+                all_goals.update(dict.fromkeys(agent.goals))
 
         for goal in all_goals:
             self.coordinator.add_shared_goal(goal)
@@ -461,6 +493,8 @@ class SimulationEngine:
 
         # Initialize seed if provided
         seed = scenario_config.get("seed")
+        self._run_seed = seed
+        self._world_dynamics = world_config.get("dynamics") or None
         if seed is not None:
             random.seed(seed)
 
@@ -496,10 +530,10 @@ class SimulationEngine:
         await self.db.commit()
 
         # Initialize shared goals from agent goals
-        all_goals = set()
+        all_goals: dict[str, None] = {}  # insertion order: a set would differ between processes
         for agent in self.agents.values():
             if agent.role == "human" and hasattr(agent, 'goals'):
-                all_goals.update(agent.goals)
+                all_goals.update(dict.fromkeys(agent.goals))
 
         for goal in all_goals:
             self.coordinator.add_shared_goal(goal)
@@ -571,8 +605,8 @@ class SimulationEngine:
                 name=config.get("name", "Environment"),
                 model_id=default_model,
                 provider=default_provider,
-                environment_type=config.get("environment_type", "flood"),
-                dynamics_config=config.get("dynamics_config"),
+                environment_type=config.get("environment_type") or "flood",
+                dynamics_config=config.get("dynamics_config") or self._world_dynamics,
             )
         elif role == "designer":
             return DesignerAgent(
@@ -652,6 +686,10 @@ class SimulationEngine:
             if self._pause_requested:
                 self.state = SimulationState.PAUSED
                 self._pause_requested = False
+                run = await self.db.get(Run, self.run_id)
+                if run:  # so that lists say so, and a restart does not set it going again
+                    run.status = RunStatus.PAUSED
+                    await self.db.commit()
                 self.on_event("run_paused", {"step": self.current_step})
                 return
 
@@ -681,6 +719,9 @@ class SimulationEngine:
 
         # Reset failed movement cache for this step
         self._agent_failed_movements.clear()
+        self._led_by.clear()
+        self._helped_by.clear()
+        self._moved.clear()
 
         # Reset hop distance cache for this step
         self._hop_cache = {}
@@ -1287,10 +1328,11 @@ class SimulationEngine:
 
             messages = self.message_bus.get_messages(agent_id)
 
-            response = await self.supervisor.supervised_tick(
-                agent, self.world_state.copy(), messages,
-                step_actions, step_messages, step_events,
-            )
+            with self._seeded_turn(agent):
+                response = await self.supervisor.supervised_tick(
+                    agent, self.world_state.copy(), messages,
+                    step_actions, step_messages, step_events,
+                )
             agent.last_reasoning = response.reasoning or None
 
             for action in response.actions:
@@ -1307,6 +1349,8 @@ class SimulationEngine:
                         for evt in action.parameters["events"]:
                             step_events.append(evt)
                             self.diff_tracker.record_event(evt)
+                elif action.action_type == "affect_agent" and self.grounded:
+                    self._apply_agent_effect(action.target, _bounded_effect(action.parameters))
 
             if response.message:
                 msg = response.message
@@ -1378,6 +1422,11 @@ class SimulationEngine:
         if not self.supervisor.is_agent_available(agent_id):
             return
 
+        if self.grounded:
+            if agent.dynamic_state.get("health", 10) <= 0:
+                return  # unresponsive: others can still see and move them
+            self.turns_taken[agent_id] += 1
+
         # Check if agent is in a conversation and it's their turn
         in_conversation = False
         conversation = None
@@ -1432,7 +1481,7 @@ class SimulationEngine:
                     })
 
         # For human agents not in conversations, check if they should respond
-        if isinstance(agent, HumanAgent) and not in_conversation and not agent.background:
+        if isinstance(agent, HumanAgent) and not in_conversation and not agent.background and not self.grounded:
             agent_location = self._agent_locations.get(agent_id, agent.dynamic_state.get("location", "unknown"))
             location_activity = len([
                 aid for aid, loc in self._agent_locations.items()
@@ -1462,6 +1511,11 @@ class SimulationEngine:
 
         # Build world state with all context
         agent_world_state = self.world_state.copy()
+        if self.grounded:
+            agent_world_state["_cast"] = {
+                aid: f"{a.persona.age}, {a.persona.occupation.lower()}"
+                for aid, a in self.agents.items() if isinstance(a, HumanAgent)
+            }
 
         # Goal tree context (mission -> group -> individual) surfaced in prompt
         if self._settings.goal_tree_enabled:
@@ -1593,11 +1647,12 @@ class SimulationEngine:
         # Consume this agent's share of the per-step LLM budget
         if isinstance(agent, HumanAgent):
             self._step_llm_budget_left -= 1
-        response = await self.supervisor.supervised_tick(
-            agent, agent_world_state, messages,
-            step_actions, step_messages, step_events,
-            stream_callback=agent_callback,
-        )
+        with self._seeded_turn(agent):
+            response = await self.supervisor.supervised_tick(
+                agent, agent_world_state, messages,
+                step_actions, step_messages, step_events,
+                stream_callback=agent_callback,
+            )
         _tick_ms = (time.time() - _tick_start) * 1000
 
         # Update cumulative token count
@@ -2029,6 +2084,8 @@ class SimulationEngine:
             )
             conversation.add_message(stored_msg)
             conversation.advance_turn(spoke=True)
+        elif self.grounded and msg.message_type == "broadcast" and agent.role == "human":
+            stored_msg = self._speak_nearby(agent_id, msg.content)
         elif msg.message_type == "broadcast":
             stored_msg = self.message_bus.broadcast(
                 agent_id, msg.content, self.current_step,
@@ -2064,6 +2121,76 @@ class SimulationEngine:
                 metadata=msg.metadata,
             )
         return stored_msg
+
+    # === Grounded people (opt-in, see agents/grounded.py) ===
+
+    def _seeded_turn(self, agent: Agent):
+        """Context in which this agent's model calls draw their seeds from the run's seed."""
+        if not self.grounded or self._run_seed is None:
+            return nullcontext()
+        return turn_seed(self._run_seed, self.current_step, agent.name)
+
+    def _speak_nearby(self, agent_id: str, content: str) -> dict[str, Any]:
+        """Deliver speech to everybody in the same place and in the places next to it."""
+        location = self._agent_locations.get(agent_id, "unknown")
+        nearby = self.world_state.get("locations", {}).get(location, {}).get("nearby", [])
+        within_earshot = [
+            aid for aid, loc in self._agent_locations.items()
+            if aid != agent_id and (loc == location or loc in nearby)
+        ]
+        return self.message_bus.speak(agent_id, location, within_earshot, content, self.current_step)
+
+    def _handle_help(self, agent_id: str, action: Any) -> bool:
+        """One person physically helps another in the same place. False when it did not happen."""
+        if not self.grounded:
+            return True  # logged only, the historical behaviour
+        helper, target = self.agents[agent_id], action.target
+        target_id = self.message_bus.alias_registry.resolve(target or "") or self._resolve_name(target or "")
+        helped = self.agents.get(target_id)
+        if target_id == agent_id or not isinstance(helped, HumanAgent):
+            return False
+        if self._agent_locations.get(target_id) != self._agent_locations.get(agent_id):
+            helper._action_feedback.append(f"You could not help {helped.name}: they are not here.")
+            return False
+
+        if self._helped_by.get(agent_id) == target_id:
+            return False  # holding on to the person who is helping you is not helping them
+
+        action.target = helped.name  # models write first names and nicknames; log the person
+        helped.update_stress(-1)
+        helped.agent_memory.note_interaction(
+            agent_id, helper.name, self.current_step, trust_delta=1,
+            note=f"{helper.name} helped me (step {self.current_step})",
+        )
+        deed = (getattr(helper, "_last_cinematic", {}) or {}).get("action") or "They help you."
+        helped._action_feedback.append(f"{helper.name} is helping you: {deed}")
+        self._led_by[agent_id] = target_id
+        self._helped_by[target_id] = agent_id
+        self.on_event("agent_helped", {
+            "agent_id": agent_id,
+            "agent_name": helper.name,
+            "target_id": target_id,
+            "target_name": helped.name,
+            "location": self._agent_locations.get(agent_id),
+            "step": self.current_step,
+        })
+        return True
+
+    async def _bring_along(self, helper_id: str) -> None:
+        """After a helper moved, the person they are helping arrives with them."""
+        helped_id = self._led_by.pop(helper_id, None)
+        destination = self._agent_locations.get(helper_id)
+        if helped_id is None or self._agent_locations.get(helped_id) == destination:
+            return
+        if helped_id in self._moved:
+            self.agents[helper_id]._action_feedback.append(
+                f"{self.agents[helped_id].name} did not come with you to the {str(destination).replace('_', ' ')}."
+            )
+            return
+        if await self._handle_movement(helped_id, destination, {}):
+            self.agents[helped_id]._action_feedback.append(
+                f"{self.agents[helper_id].name} brought you to the {str(destination).replace('_', ' ')}."
+            )
 
     # === L4: Intra-step Reaction Round ===
 
@@ -2409,6 +2536,9 @@ class SimulationEngine:
         if current_location == target_location:
             return True # Successfully "stayed" at location, no event emitted
 
+        if self.grounded and agent_id in self._moved:
+            return False  # already changed place this step, on foot or led by somebody
+
 
         # Check if already travelling
         travel_state = agent.dynamic_state.get("travel", None)
@@ -2544,6 +2674,8 @@ class SimulationEngine:
 
         # Update location (Arrived)
         self._agent_locations[agent_id] = target_location
+        if self.grounded:
+            self._moved.add(agent_id)
 
         # Update agent's dynamic state
         agent = self.agents.get(agent_id)
@@ -2591,7 +2723,11 @@ class SimulationEngine:
     def _apply_environment_update(self, params: dict[str, Any]) -> None:
         """Apply environment agent updates to world state"""
         if "hazard_level" in params:
-            self.world_state["hazard_level"] = params["hazard_level"]
+            level = params["hazard_level"]
+            if self.grounded:
+                before = self.world_state.get("hazard_level", 0)
+                level = max(0, min(10, max(before - 2, min(before + 2, level))))
+            self.world_state["hazard_level"] = level
 
         if "events" in params:
             self.world_state.setdefault("events", []).extend(params["events"])
@@ -2600,8 +2736,12 @@ class SimulationEngine:
             self.world_state.setdefault("resources", []).extend(params["new_resources"])
 
         if "affected_locations" in params:
+            locations = self.world_state.setdefault("locations", {})
             for loc in params["affected_locations"]:
-                self.world_state.setdefault("locations", {}).setdefault(loc, {})["hazard_affected"] = True
+                # Models paraphrase place names; an unmatched one must not become a new place.
+                known = loc if loc in locations else self._fuzzy_match_location(str(loc), list(locations))
+                if known:
+                    locations[known]["hazard_affected"] = True
 
         # Apply location-based health effects
         self._apply_location_health_effects()
@@ -2698,7 +2838,8 @@ class SimulationEngine:
             # Apply hazard-based effects if location is hazard-affected
             if loc_data.get("hazard_affected", False) and hazard_level > 0:
                 # Higher hazard levels cause more health loss
-                health_loss = (hazard_level / 10.0) * 0.3
+                # Grounded runs are short, so standing in danger has to cost something.
+                health_loss = (hazard_level / 10.0) * (1.0 if self.grounded else 0.3)
                 current_health = agent.dynamic_state.get("health", 10)
                 agent.dynamic_state["health"] = max(0, current_health - health_loss)
 
@@ -3035,8 +3176,8 @@ class SimulationEngine:
                 health = agent.dynamic_state.get("health", 10)
                 stress = agent.dynamic_state.get("stress_level", 5)
                 try:
-                    total_health += float(health) if health else 10
-                    total_stress += float(stress) if stress else 5
+                    total_health += float(health)
+                    total_stress += float(stress)
                 except (ValueError, TypeError):
                     total_health += 10
                     total_stress += 5
@@ -3111,6 +3252,12 @@ class SimulationEngine:
     async def _complete_run(self) -> None:
         """Complete the run and trigger evaluation"""
         self.state = SimulationState.COMPLETING
+
+        if not self.evaluate_on_completion:
+            await self.persistence.complete_run(self.run_id, self._compute_step_metrics(), {})
+            self.state = SimulationState.IDLE
+            self.on_event("run_completed", {"step": self.current_step, "evaluation": {}})
+            return
 
         # Run evaluation
         evaluator = EvaluationAgent()

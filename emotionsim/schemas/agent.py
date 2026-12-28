@@ -52,7 +52,9 @@ class AgentConfig(BaseModel):
     role: Literal["environment", "human", "designer", "evaluator"]
     model_id: str = "phi3"
     provider: Literal["ollama", "anthropic"] = "ollama"
+    environment_type: str | None = None  # What the environment agent simulates, e.g. "bushfire"
     persona: Persona | None = None  # Required for human agents
+    background: bool = False  # Rule-based until promoted (hybrid populations)
     goals: list[str] = Field(default_factory=list)
     tools: list[str] = Field(default_factory=list)
     initial_state: dict[str, Any] = Field(default_factory=dict)

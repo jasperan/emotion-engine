@@ -112,6 +112,7 @@ class TestSceneContext:
         return SimpleNamespace(
             agents={"a": _human("Ada", 8), "b": _human("Bo", 3)},
             world_state={"hazard_level": 1},
+            grounded=False,
             scene_director=SceneDirector(max_turns=3),
             current_step=1,
             on_event=lambda kind, data: None,

@@ -152,6 +152,35 @@ class MessageBus:
 
         return message
 
+    def speak(
+        self,
+        from_agent_id: str,
+        location: str,
+        listener_ids: list[str],
+        content: str,
+        step_index: int,
+    ) -> dict[str, Any]:
+        """Say something aloud at *location*; only *listener_ids* hear it."""
+        message = {
+            "id": f"msg_{len(self._message_history)}",
+            "from_agent": from_agent_id,
+            "from_agent_name": self.get_agent_name(from_agent_id),
+            "to_target": location,
+            "message_type": "room",
+            "location": location,
+            "content": content,
+            "step_index": step_index,
+            "metadata": {},
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
+        for agent_id in listener_ids:
+            self._agent_queues[agent_id].append(message)
+        self._message_history.append(message)
+        self._agent_message_history[from_agent_id].append(message)
+        self._room_message_history[location].append(message)
+        self._notify_callbacks(message)
+        return message
+
     def send_to_conversation(
         self,
         from_agent_id: str,

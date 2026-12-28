@@ -263,6 +263,7 @@ def create_alien_signal_scenario(num_agents: int = 12) -> ScenarioCreate:
     agent_templates.append(AgentConfig(
         name="Signal Environment",
         role="environment",
+        environment_type="first contact",
         model_id="gemma3",
         provider="ollama",
         goals=[

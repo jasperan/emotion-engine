@@ -52,6 +52,7 @@ class Settings(BaseSettings):
     ollama_default_model: str = "qwen3.5:4b"
     ollama_fallback_model: str = "qwen3.5:4b"
     ollama_timeout: int = 300  # seconds per request (long prompts + cold GPU TTFT)
+    ollama_num_ctx: int = 8192  # context window; Ollama's default of 4096 cuts long prompts silently
     ollama_auto_fallback: bool = True
     # Hours/minutes the model stays loaded in VRAM after a request (Ollama
     # keep_alive). Long enough to avoid reload-thrash across agent ticks;
@@ -103,6 +104,11 @@ class Settings(BaseSettings):
     # Theory of Mind (opt-in): agents model peers' goals/states/intentions
     # from observed actions + messages; beliefs surface in prompts.
     theory_of_mind_enabled: bool = False
+
+    # Grounded people (opt-in). Prompts contain only what the person could perceive,
+    # speech carries one place far, people can help and lead each other, the
+    # environment can hurt them, and a run's seed also seeds the model.
+    grounded_agents_enabled: bool = False
 
     # Optional multi-tenant API auth (users + API keys). Always optional for
     # callers: the CLI/TUI/eval keep anonymous access to public data.

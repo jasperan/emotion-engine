@@ -225,6 +225,7 @@ def create_mass_casualty_scenario(num_agents: int = 10) -> ScenarioCreate:
     agent_templates.append(AgentConfig(
         name="Collapse Environment",
         role="environment",
+        environment_type="building collapse",
         model_id="gemma3",
         provider="ollama",
         goals=[

@@ -257,6 +257,7 @@ def create_philippines_tsunami_scenario(num_agents: int = 12) -> ScenarioCreate:
     agent_templates.append(AgentConfig(
         name="Tsunami System",
         role="environment",
+        environment_type="tsunami",
         model_id="gemma3",
         provider="ollama",
         goals=[

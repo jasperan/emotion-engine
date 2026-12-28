@@ -33,7 +33,9 @@ class ActResponse(BaseModel):
     speech: str | None = Field(default=None, description="Spoken dialogue or null")
     thought: str | None = Field(default=None, description="Private inner thought")
     emotion: str | None = Field(default=None, description="Dominant emotion")
+    helps: str | None = Field(default=None, description="Person helped (grounded mode) or null")
     move_to: str | None = Field(default=None, description="Location to move to or null")
+    plan: str | None = Field(default=None, description="What comes next (grounded mode)")
     stress_level: int | None = Field(default=None, ge=1, le=10)
 
     # Legacy / parallel format

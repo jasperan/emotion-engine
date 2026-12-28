@@ -33,6 +33,7 @@ class AgentActionDispatcher:
             "withdraw_proposal": self._handle_withdraw_proposal,
             "vouch_for": self._handle_vouch_for,
             "share_plan": self._handle_share_plan,
+            "help": self._handle_help,
             "coordinate": self._handle_coordinate,
             "delegate_task": self._handle_delegate_task,
             "explore": self._handle_explore,
@@ -75,15 +76,20 @@ class AgentActionDispatcher:
         return True
 
     async def _handle_move(self, agent_id: str, action: Any) -> bool:
+        old_loc = self.runtime._agent_locations.get(agent_id, "unknown")
         success = await self.runtime._handle_movement(
             agent_id,
             action.target,
             action.parameters,
         )
         if success and action.target:
-            old_loc = self.runtime._agent_locations.get(agent_id, "unknown")
             self.runtime.diff_tracker.record_movement(agent_id, old_loc, action.target)
+            if self.runtime.grounded:
+                await self.runtime._bring_along(agent_id)
         return bool(success)
+
+    def _handle_help(self, agent_id: str, action: Any) -> bool:
+        return self.runtime._handle_help(agent_id, action)
 
     async def _handle_take(self, agent_id: str, action: Any) -> bool:
         await self.runtime._handle_take(agent_id, action.target)

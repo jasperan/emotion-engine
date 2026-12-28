@@ -181,6 +181,7 @@ def create_airplane_crash_scenario(num_agents: int = 10) -> ScenarioCreate:
     agent_templates.append(AgentConfig(
         name="Crash Site Environment",
         role="environment",
+        environment_type="plane crash",
         model_id="gemma3",
         provider="ollama",
         goals=[

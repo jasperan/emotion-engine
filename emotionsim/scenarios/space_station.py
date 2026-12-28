@@ -239,6 +239,7 @@ def create_space_station_scenario(num_agents: int = 11) -> ScenarioCreate:
     agent_templates.append(AgentConfig(
         name="Station Systems",
         role="environment",
+        environment_type="space station failure",
         model_id="gemma3",
         provider="ollama",
         goals=[

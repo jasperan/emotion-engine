@@ -124,3 +124,23 @@ def test_run_fingerprint_normalizes_agent_ids():
         "messages": [],
     }
     assert run_fingerprint([payload_a]) == run_fingerprint([payload_b])
+
+
+def test_fingerprint_is_the_same_in_another_process():
+    """Python randomises string hashing per process; a seeded run must not depend on it."""
+    import os
+    import subprocess
+    import sys
+
+    code = (
+        "import asyncio; from emotionsim.eval.harness import run_matrix;"
+        "print(asyncio.run(run_matrix(['Rising Flood'], [1], 2))[0]['fingerprint'])"
+    )
+    prints = {
+        subprocess.run(
+            [sys.executable, "-c", code], capture_output=True, text=True, check=True,
+            env={**os.environ, "PYTHONHASHSEED": seed},
+        ).stdout.strip().splitlines()[-1]
+        for seed in ("1", "2", "3")
+    }
+    assert len(prints) == 1

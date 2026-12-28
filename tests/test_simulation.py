@@ -171,6 +171,8 @@ class TestSimulationEngine:
             db_session=db_session,
         )
 
+        engine.world_state["locations"] = {"street": {"nearby": []}}
+
         params = {
             "hazard_level": 7,
             "events": ["Water level rising"],
@@ -183,4 +185,4 @@ class TestSimulationEngine:
         assert engine.world_state["hazard_level"] == 7
         assert "Water level rising" in engine.world_state["events"]
         assert "lifeboat" in engine.world_state["resources"]
-        assert "street" in engine.world_state["locations"]
+        assert engine.world_state["locations"]["street"]["hazard_affected"] is True

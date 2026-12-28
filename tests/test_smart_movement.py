@@ -62,7 +62,7 @@ class TestSmartMovement:
         engine._agent_failed_movements = {"agent1": set()}
 
         import asyncio
-        result = asyncio.get_event_loop().run_until_complete(
+        result = asyncio.run(
             engine._handle_movement("agent1", "fantasy_land", {})
         )
         assert result is False

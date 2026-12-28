@@ -9,12 +9,11 @@ Includes ORBR-inspired fail-safe mechanisms:
 import asyncio
 import json
 import logging
-import subprocess
 import time
 import httpx
 from typing import Any, Callable, Awaitable
 
-from emotionsim.llm.base import LLMClient, LLMMessage, LLMResponse
+from emotionsim.llm.base import LLMClient, LLMMessage, LLMResponse, next_seed
 from emotionsim.core.config import get_settings
 
 logger = logging.getLogger(__name__)
@@ -104,7 +103,9 @@ _TAG_CACHE_TS: dict[tuple[str, str], float] = {}
 _TAG_TTL = 120.0  # seconds; model lists change rarely
 
 
-def resolve_ollama_tag(native_url: str, model: str, timeout: float = 3.0) -> str:
+def resolve_ollama_tag(
+    native_url: str, model: str, timeout: float = 3.0, default: str | None = None
+) -> str:
     """Resolve a model name to an existing Ollama tag.
 
     Handles two local-run frictions:
@@ -114,8 +115,9 @@ def resolve_ollama_tag(native_url: str, model: str, timeout: float = 3.0) -> str
       (``qwen3.5:27b`` → any available ``qwen3.5:*``).
 
     Resolution order: exact tag → bare-name family match → same-family tag
-    (wrong-version case) → the name as-is (let Ollama 404 rather than
-    silently substituting a different family). Results are cached per
+    (wrong-version case) → *default* when the server has it (the model the
+    user configured beats a name baked into a scenario) → the name as-is
+    (let Ollama 404 rather than guess). Results are cached per
     (server, model) with a short TTL.
     """
     import time
@@ -159,6 +161,11 @@ def resolve_ollama_tag(native_url: str, model: str, timeout: float = 3.0) -> str
                 _TAG_CACHE[key] = tag
                 _TAG_CACHE_TS[key] = now
                 return tag
+        if default and (default in tags or f"{default}:latest" in tags):
+            logger.info("Ollama tag resolve: %s not on server → configured %s", model, default)
+            _TAG_CACHE[key] = default
+            _TAG_CACHE_TS[key] = now
+            return default
     except Exception:
         pass
 
@@ -309,21 +316,18 @@ class OllamaClient(LLMClient):
                     f"(attempt {attempt + 1}/{self.MAX_RETRIES})"
                 )
                 logger.warning(str(last_error))
-                # Kill hung ollama runners on timeout
-                await self._kill_hung_runners()
 
             except Exception as exc:
                 last_error = exc
 
-                # OOM: unload model and kill runners before retry
+                # OOM: unload our model before retrying. Other models and other
+                # users of the same Ollama server are left alone.
                 if _is_oom_error(exc):
                     effective_model = model or self.default_model
                     logger.warning(
-                        f"CUDA OOM on {effective_model} (attempt {attempt + 1}), "
-                        f"unloading model and killing runners"
+                        f"CUDA OOM on {effective_model} (attempt {attempt + 1}), unloading it"
                     )
                     await self._unload_model(effective_model)
-                    await self._kill_hung_runners()
 
                 if not _is_retryable_error(exc):
                     logger.error(f"Non-retryable LLM error: {exc}")
@@ -357,20 +361,6 @@ class OllamaClient(LLMClient):
         except Exception as e:
             logger.warning(f"Failed to unload model {model}: {e}")
 
-    async def _kill_hung_runners(self) -> None:
-        """Kill hung ollama runner processes to free GPU memory."""
-        try:
-            result = await asyncio.to_thread(
-                subprocess.run,
-                ["pkill", "-f", "ollama runner"],
-                capture_output=True, timeout=5,
-            )
-            if result.returncode == 0:
-                logger.info("Killed hung ollama runner processes")
-            await asyncio.sleep(2)  # Give GPU time to free memory
-        except Exception as e:
-            logger.debug(f"pkill ollama runner: {e}")
-
     async def _generate_inner(
         self,
         messages: list[LLMMessage],
@@ -383,7 +373,7 @@ class OllamaClient(LLMClient):
     ) -> LLMResponse:
         """Generate via native Ollama /api/chat endpoint."""
         model = model or self.default_model
-        model = resolve_ollama_tag(self.native_url, model)
+        model = resolve_ollama_tag(self.native_url, model, default=self.default_model)
 
         # Build native Ollama message list
         ollama_messages = []
@@ -400,8 +390,13 @@ class OllamaClient(LLMClient):
             "options": {
                 "temperature": temperature,
                 "num_predict": max_tokens,
+                # Ollama's own default (4096 on most GPUs) silently cuts long prompts.
+                "num_ctx": get_settings().ollama_num_ctx,
             },
         }
+        seed = next_seed()
+        if seed is not None:
+            payload["options"]["seed"] = seed
         # NOTE: Do NOT use Ollama's native format:"json"; it hangs with think:false.
         # Instead, JSON enforcement is done via the system/user prompt.
         if json_mode and ollama_messages:

@@ -4,7 +4,7 @@ Put a group of people in a disaster, let a language model play every one of them
 
 For people who study or teach how groups of AI agents behave, on their own machine: Python, a local model through Ollama or vLLM, no cloud account.
 
-![A recorded run: eight people move across a map of a flooded district while the log shows what each one says and does](docs/images/replay.gif)
+![A recorded run: eight people move across a map of a flooded district while the log shows what each one says and does](https://raw.githubusercontent.com/jasperan/emotion-engine/main/docs/images/replay.gif)
 
 *A recorded run of Rising Flood, unedited, played by a 4-billion-parameter model. [Play it in your browser](https://jasperan.github.io/emotion-engine/) or in your terminal, below.*
 
@@ -88,7 +88,7 @@ Each run is saved as a recording, so you can read what happened behind a number:
 
 That is grounded mode. `whatif` always uses it and `run` uses it with `--grounded`. The older default hands every person the whole world state; it is kept so that existing seeded runs stay the same.
 
-`whatif` counts positions, health and help that took place. Stress is the model's own word for how a person feels, so read it as part of the story, not as a measurement. The model also decides which places are in danger, which is why both runs of a pair share one disaster. A small model sometimes tells of a flooded place without marking it; only the mark counts. [How each one is defined](docs/recordings.md#outcomes).
+`whatif` counts positions, health and help that took place. Stress is the model's own word for how a person feels, so read it as part of the story, not as a measurement. The model also decides which places are in danger, which is why both runs of a pair share one disaster. A small model sometimes tells of a flooded place without marking it; only the mark counts. [How each one is defined](https://github.com/jasperan/emotion-engine/blob/main/docs/recordings.md#outcomes).
 
 ## What it is not
 
@@ -117,9 +117,9 @@ These are the people `whatif` uses. Rising Flood and the plane crash also have t
 
 `emotionsim dev` starts the server and, if Node.js is installed, the web dashboard on port 5173. Run `npm install` in `frontend/` once before.
 
-![Web dashboard: the places with everybody on them, a step slider, and what each person did](docs/visuals/desktop.jpg)
+![Web dashboard: the places with everybody on them, a step slider, and what each person did](https://raw.githubusercontent.com/jasperan/emotion-engine/main/docs/visuals/desktop.jpg)
 
-There is also a [terminal interface](docs/tui.md) written in Go, and a Docker setup with Oracle AI Database for keeping many runs:
+There is also a [terminal interface](https://github.com/jasperan/emotion-engine/blob/main/docs/tui.md) written in Go, and a Docker setup with Oracle AI Database for keeping many runs:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/jasperan/emotion-engine/main/install.sh | bash
@@ -142,7 +142,7 @@ Add `-s -- --check` after `bash` to see what it needs without installing anythin
 | `emotionsim dev`, `status`, `monitor` | Server and dashboard, its state, one of its runs |
 | `emotionsim doctor` | What is installed and what will be used |
 
-Settings are in [docs/configuration.md](docs/configuration.md), the recording format in [docs/recordings.md](docs/recordings.md), and an [interactive explanation of the engine](https://jasperan.github.io/emotion-engine/) on the web.
+Settings are in [docs/configuration.md](https://github.com/jasperan/emotion-engine/blob/main/docs/configuration.md), the recording format in [docs/recordings.md](https://github.com/jasperan/emotion-engine/blob/main/docs/recordings.md), and an [interactive explanation of the engine](https://jasperan.github.io/emotion-engine/) on the web.
 
 ## Related work
 
@@ -150,7 +150,7 @@ Settings are in [docs/configuration.md](docs/configuration.md), the recording fo
 - [Generative Agents](https://github.com/joonspk-research/generative_agents) follows 25 people through ordinary days, with long-term memory. EmotionSim follows a few people through one bad hour.
 - [Mesa](https://github.com/projectmesa/mesa) is for agent-based models whose agents follow rules you write. If you can write the rules, use it: it is faster and exactly repeatable.
 
-The design is described in [a paper](paper/paper.pdf) that predates grounded mode. To cite the software, see [CITATION.cff](CITATION.cff).
+The design is described in [a paper](https://github.com/jasperan/emotion-engine/blob/main/paper/paper.pdf) that predates grounded mode. To cite the software, see [CITATION.cff](https://github.com/jasperan/emotion-engine/blob/main/CITATION.cff).
 
 ## Work on it
 
@@ -161,4 +161,4 @@ cd frontend && npm ci && npm run check && npm test
 cd tui && go vet ./... && go test ./...
 ```
 
-[Changelog](CHANGELOG.md). MIT licensed, see [LICENSE](LICENSE).
+[Changelog](https://github.com/jasperan/emotion-engine/blob/main/CHANGELOG.md). MIT licensed, see [LICENSE](https://github.com/jasperan/emotion-engine/blob/main/LICENSE).

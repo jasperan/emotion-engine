@@ -84,6 +84,14 @@ func nameOfScenario(names map[string]string, id string) string {
 	return "scenario " + shortID(id)
 }
 
+// scenarioOf is what a run's scenario was called when it ran, or else is called now.
+func scenarioOf(r api.RunResponse, names map[string]string) string {
+	if r.Scenario != "" {
+		return scenarioName(r.Scenario)
+	}
+	return nameOfScenario(names, r.ScenarioID)
+}
+
 // shown returns the runs the filter lets through.
 func (m AnalyticsModel) shown() []api.RunResponse {
 	if m.filter == 0 || m.filter >= len(m.scenarios) {
@@ -197,7 +205,7 @@ func (m AnalyticsModel) View(width, height int) string {
 		if r.Seed != nil {
 			seed = fmt.Sprint(*r.Seed)
 		}
-		name := nameOfScenario(m.names, r.ScenarioID)
+		name := scenarioOf(r, m.names)
 		row := fmt.Sprintf(cols, "#"+shortID(r.ID), nameW, c.Pad(name, nameW), c.Cut(seed, 6), r.Status, fmt.Sprint(r.CurrentStep),
 			metricText(r, "avg_health"), metricText(r, "avg_stress"), metricText(r, "hazard_level"), metricText(r, "message_count"))
 		st := theme.TokenText
@@ -261,7 +269,7 @@ func (m AnalyticsModel) summary(sel api.RunResponse, w, h int) string {
 	if m.datalake != "" {
 		lines = append(lines, theme.MutedText.Render(m.datalake))
 	}
-	return c.Box(theme.Subtitle.Render("#"+shortID(sel.ID))+" "+theme.AgentName.Render(nameOfScenario(m.names, sel.ScenarioID)), "", lines, w, h, theme.Dim)
+	return c.Box(theme.Subtitle.Render("#"+shortID(sel.ID))+" "+theme.AgentName.Render(scenarioOf(sel, m.names)), "", lines, w, h, theme.Dim)
 }
 
 // when formats a run's creation time. The backend stores UTC without a zone.

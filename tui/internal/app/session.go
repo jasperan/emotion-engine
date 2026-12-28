@@ -112,9 +112,12 @@ func loadRun(client *api.Client, runID string) (m sessionLoadedMsg) {
 	if m.messages, m.err = client.GetRunMessages(runID); m.err != nil {
 		return m
 	}
-	// The name is decoration: a run whose scenario was deleted still opens.
-	if sc, err := client.GetScenario(m.run.ScenarioID); err == nil {
-		m.title = scenarioName(sc.Name)
+	// The name is decoration: without it the run still opens. A run keeps its own
+	// from the moment it starts, whatever is done to the scenario later.
+	if m.title = scenarioName(m.run.Scenario); m.title == "" {
+		if sc, err := client.GetScenario(m.run.ScenarioID); err == nil {
+			m.title = scenarioName(sc.Name)
+		}
 	}
 	return m
 }
@@ -177,14 +180,22 @@ func (s *session) update(msg tea.Msg) tea.Cmd {
 		if msg.err != nil {
 			if s.run == nil {
 				s.err = msg.err
-			} else {
-				s.notice = "Could not refresh the run: " + msg.err.Error()
+				return nil
 			}
-			return nil
+			// Go on with what was there, or the events would pile up unread.
+			s.notice = "Could not refresh the run: " + msg.err.Error()
+			s.loaded = true
+			cmd := s.apply(s.pending)
+			s.pending = nil
+			return cmd
 		}
+		was := s.state.Status
 		s.err, s.run, s.title = nil, msg.run, msg.title
 		s.state = live.New()
 		s.state.Load(msg.run, msg.agents, msg.steps, msg.messages)
+		if s.state.Status != was {
+			s.intent = ""
+		}
 		s.loaded = true
 		cmd := s.apply(s.pending)
 		s.pending = nil
@@ -220,6 +231,11 @@ func (s *session) update(msg tea.Msg) tea.Cmd {
 		if msg.err != nil {
 			s.intent = ""
 			s.notice = fmt.Sprintf("Could not %s the run: %v", msg.action, msg.err)
+		} else if msg.action == "start" {
+			// The people are only created when a run starts, so read them now.
+			// Events wait in pending until the records are in.
+			s.loaded = false
+			return s.load()
 		}
 	}
 	return nil

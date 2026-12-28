@@ -2,11 +2,13 @@ package app
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/jasperan/emotion-engine/tui/internal/api"
 	"github.com/jasperan/emotion-engine/tui/internal/components"
 	"github.com/jasperan/emotion-engine/tui/internal/live"
 	"github.com/jasperan/emotion-engine/tui/internal/panels"
@@ -227,6 +229,9 @@ func (m DashboardModel) pause() (DashboardModel, tea.Cmd) {
 	case m.readOnly:
 		m.s.notice = "This is a read-only session."
 	case m.s.run == nil:
+	case st.Status == "pending":
+		m.s.intent = "starting"
+		return m, m.s.control("start")
 	case live.Finished(st.Status):
 		m.s.notice = "The run has finished. r replays it."
 	case st.Status == "paused" && !st.LoadedInEngine:
@@ -246,6 +251,8 @@ func (m DashboardModel) stop(confirmed bool) (DashboardModel, tea.Cmd) {
 	case m.readOnly:
 		m.s.notice = "This is a read-only session."
 	case m.s.run == nil:
+	case m.s.state.Status == "pending":
+		m.s.notice = "This run has not started yet. Space starts it."
 	case live.Finished(m.s.state.Status):
 		m.s.notice = "The run has already finished. r replays it."
 	case !confirmed:
@@ -309,21 +316,41 @@ func (m DashboardModel) right(sel, w, h int) string {
 		return panels.Telemetry(st, false, w, h)
 	}
 	worldH := panels.WorldHeight(st, w, h)
-	return panels.Feed(st, m.filter, m.anchor, w, h-worldH) + "\n" + panels.World(st, w, worldH)
+	feed := ""
+	if st.Status == "pending" {
+		feed = panels.NotStarted(!m.readOnly, w, h-worldH)
+	} else {
+		feed = panels.Feed(st, m.filter, m.anchor, w, h-worldH)
+	}
+	return feed + "\n" + panels.World(st, w, worldH)
 }
 
 // runHeader is the top line of the live screens: which run, how far, and
 // whether the connection and the model are working.
 func runHeader(s *session, width int) string {
 	st := s.state
-	status := lipgloss.NewStyle().Foreground(theme.StatusColor(st.Status)).Render(st.Status)
+	status, step := st.Status, "step "+progress(st.Step, st.MaxSteps)
+	if status == "pending" {
+		status, step = "not started", "up to "+count(st.MaxSteps, "step")
+		if st.MaxSteps < 1 {
+			step = ""
+		}
+	}
+	status = lipgloss.NewStyle().Foreground(theme.StatusColor(st.Status)).Render(status)
 	if s.intent != "" {
 		status = theme.HazardMedium.Render(s.intent)
 	}
-	step := fmt.Sprintf("step %d/%d", st.Step, st.MaxSteps)
-	left := " " + theme.Title.Render(s.label()) + "  " + status + "  " + step + "  " + panels.Hazard(st, 0)
+	left := " " + theme.Title.Render(s.label())
+	for _, part := range []string{status, step, panels.Hazard(st, 0), theme.TokenText.Render(modeName(s.run))} {
+		if part != "" {
+			left += "  " + part
+		}
+	}
 
 	var right []string
+	if canned(s.run) {
+		right = append(right, theme.HazardMedium.Render(cannedNote))
+	}
 	if n, _ := panels.Failing(st); n > 0 {
 		right = append(right, theme.ErrorText.Render(fmt.Sprintf("model failing for %d of %d", n, len(st.People))))
 	}
@@ -334,6 +361,31 @@ func runHeader(s *session, width int) string {
 		right = append(right, theme.ErrorText.Render("connection lost, retrying"))
 	}
 	return bar(components.Sides(left, strings.Join(right, "  ")+" ", width), width)
+}
+
+// progress is "3/8", or just the step when the run has no usable limit.
+func progress(step, limit int) string {
+	if limit < 1 {
+		return strconv.Itoa(step)
+	}
+	return fmt.Sprintf("%d/%d", step, limit)
+}
+
+// cannedNote is short because the top line has to fit 80 columns with everything else.
+const cannedNote = "no model"
+
+// canned reports that no language model answered for the people of a run.
+func canned(r *api.RunResponse) bool { return r != nil && r.LLMBackend == "stub" }
+
+// modeName is the mode a run used, or "" when the server does not say.
+func modeName(r *api.RunResponse) string {
+	switch {
+	case r == nil || r.Grounded == nil:
+		return ""
+	case *r.Grounded:
+		return "grounded"
+	}
+	return "older mode"
 }
 
 // bar paints one full-width line with the bar background.
@@ -366,6 +418,10 @@ func (m DashboardModel) hints() []key.Binding {
 	}
 	out := []key.Binding{kb("Tab", "panel", "tab"), kb("Enter", "mind", "enter")}
 	switch {
+	case m.s.state.Status == "pending":
+		if !m.readOnly {
+			out = append([]key.Binding{kb("Space", "start", "space")}, out...)
+		}
 	case live.Finished(m.s.state.Status):
 		out = append(out, kb("r", "replay", "r"))
 	case m.readOnly:

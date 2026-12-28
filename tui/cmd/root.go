@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 
@@ -22,6 +24,7 @@ import (
 var (
 	serverURL  string
 	sshPort    int
+	sshHost    string
 	noBackend  bool
 	noVLLM     bool
 	vllmURL    string
@@ -33,9 +36,14 @@ var (
 )
 
 var rootCmd = &cobra.Command{
-	Use:          "emotionsim-tui",
-	Short:        "EmotionSim in the terminal",
-	Long:         "Start, watch, replay and compare EmotionSim runs from the terminal.",
+	Use:   "emotionsim-tui",
+	Short: "EmotionSim in the terminal",
+	Long: `Start, watch, replay and compare EmotionSim runs from the terminal.
+
+With --ssh-port, others can look on over SSH. A visitor can follow and replay
+every run on the server, thoughts included, but cannot start, pause or stop
+one. There is no password: anybody who can reach the address gets in. Only this
+machine can, unless --ssh-host names another address.`,
 	Args:         cobra.NoArgs,
 	SilenceUsage: true,
 	// Execute prints the error once; cobra would print it a second time.
@@ -58,10 +66,11 @@ var rootCmd = &cobra.Command{
 		startServices(&opts, cmd.Flags().Changed)
 
 		if sshPort > 0 {
-			if err := sshsrv.Listen(sshPort, opts.ServerURL, Version); err != nil {
+			address := sshAddress()
+			if err := sshsrv.Listen(address, opts.ServerURL, Version); err != nil {
 				return err
 			}
-			opts.Notes = append(opts.Notes, fmt.Sprintf("Read-only access over SSH on port %d.", sshPort))
+			opts.Notes = append(opts.Notes, "Read-only access over SSH at "+address+", without a password.")
 		}
 
 		// Anything written to the terminal from here on would land on the screen.
@@ -89,6 +98,8 @@ var rootCmd = &cobra.Command{
 		return err
 	},
 }
+
+func sshAddress() string { return net.JoinHostPort(sshHost, strconv.Itoa(sshPort)) }
 
 // startServices starts what is missing and records what it decided. given
 // reports whether a flag was set on the command line.
@@ -153,6 +164,7 @@ func init() {
 	f := rootCmd.Flags()
 	f.StringVar(&serverURL, "server", "http://localhost:8000", "EmotionSim backend URL")
 	f.IntVar(&sshPort, "ssh-port", 0, "also serve a read-only view over SSH on this port (0 = off)")
+	f.StringVar(&sshHost, "ssh-host", "127.0.0.1", "address for --ssh-port; 0.0.0.0 lets every machine that can reach this one in")
 	f.BoolVar(&noBackend, "no-backend", false, "do not start a backend, only connect to one")
 	f.BoolVar(&noVLLM, "no-vllm", false, "do not start a vLLM server")
 	f.StringVar(&vllmURL, "vllm-url", "http://localhost:8010", "vLLM server URL to look for")

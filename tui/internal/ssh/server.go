@@ -16,12 +16,13 @@ import (
 
 // Listen opens the port and serves sessions in the background until the program
 // ends. It returns once the port is bound, so a port that is taken is reported
-// before the local screen starts.
+// before the local screen starts. There is no login, so whoever can reach
+// address can read every run.
 //
 // Every connection gets its own read-only program. No program options are
 // returned: v2 removed the alt-screen option, so the model declares the
 // alternate screen itself and local and SSH sessions render alike.
-func Listen(port int, serverURL, version string) error {
+func Listen(address, serverURL, version string) error {
 	opts := []ssh.Option{
 		wish.WithMiddleware(bm.Middleware(func(ssh.Session) (tea.Model, []tea.ProgramOption) {
 			return app.NewApp(app.Options{ServerURL: serverURL, ReadOnly: true, Version: version}), nil
@@ -35,7 +36,7 @@ func Listen(port int, serverURL, version string) error {
 	if err != nil {
 		return fmt.Errorf("setting up the SSH server: %w", err)
 	}
-	l, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
+	l, err := net.Listen("tcp", address)
 	if err != nil {
 		return fmt.Errorf("SSH port: %w", err)
 	}

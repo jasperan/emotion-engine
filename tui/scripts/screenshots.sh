@@ -72,7 +72,7 @@ expect "Max steps" 15
 tm send-keys -t shots -l "$steps"
 press Enter
 tm send-keys -t shots -l "$seed"
-press Enter Enter
+press Enter Enter Enter # grounded mode and the server's own model stay as offered
 expect "Feed" 60
 expect "completed" $((wait_minutes * 60))
 

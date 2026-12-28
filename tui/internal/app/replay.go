@@ -293,9 +293,16 @@ func (m ReplayModel) transport(width int) string {
 	if m.title != "" {
 		id = m.title + " " + id
 	}
-	left := " " + theme.Title.Render(id) + "  " + theme.HazardMedium.Render("replay") + "  " +
+	kind := "replay"
+	if canned(m.run) {
+		kind = cannedNote
+	}
+	left := " " + theme.Title.Render(id) + "  " + theme.HazardMedium.Render(kind) + "  " +
 		fmt.Sprintf("step %d of %d", m.steps[m.pos].StepIndex, m.steps[len(m.steps)-1].StepIndex)
-	right := theme.MutedText.Render(fmt.Sprintf("%s, %.2g s per step ", state, m.speed.Seconds()))
+	if mode := modeName(m.run); mode != "" {
+		left += "  " + theme.TokenText.Render(mode)
+	}
+	right := theme.MutedText.Render(fmt.Sprintf("%s, %.2g s/step ", state, m.speed.Seconds()))
 	return bar(components.Sides(left, right, width), width)
 }
 
@@ -344,13 +351,13 @@ func (m ReplayModel) evaluation(w, h int) string {
 		lines = append(lines, components.Styled(components.Wrap("The evaluation failed: "+live.Clean(e), iw), theme.ErrorText)...)
 	}
 	if scores, ok := ev["scores"].(map[string]interface{}); ok && len(scores) > 0 {
-		lines = append(lines, theme.Subtitle.Render("Scores"))
+		lines = append(lines, theme.Subtitle.Render("Scores the language model gave, out of 10"))
 		for _, k := range sortedKeys(scores) {
 			lines = append(lines, components.Sides(theme.TokenText.Render(live.Words(k)), fmt.Sprint(scores[k]), iw))
 		}
 	}
 	if s, ok := ev["narrative"].(string); ok && s != "" {
-		lines = append(lines, "", theme.Subtitle.Render("Narrative"))
+		lines = append(lines, "", theme.Subtitle.Render("Its account of the run"))
 		lines = append(lines, components.Styled(components.Wrap(live.Clean(s), iw), theme.TokenText)...)
 	}
 	for _, k := range []string{"highlights", "concerns", "recommendations"} {

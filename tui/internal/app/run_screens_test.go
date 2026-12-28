@@ -484,12 +484,155 @@ func TestLauncherRequest(t *testing.T) {
 	if msg := m.createRun()().(runCreatedMsg); msg.err != nil {
 		t.Fatal(msg.err)
 	}
-	if got["max_steps"] != 12.0 || got["seed"] != 0.0 || got["llm_backend"] != nil {
+	if got["max_steps"] != 12.0 || got["seed"] != 0.0 || got["llm_backend"] != nil || got["grounded"] != true {
 		t.Errorf("sent %v", got)
 	}
-	m.answers.provider = "vllm"
+	// Left blank, a run is short even when the scenario allows a hundred steps.
+	m.scenario = &api.ScenarioResponse{Config: map[string]interface{}{"max_steps": 100.0}}
+	m.answers.maxSteps, m.answers.provider, m.answers.grounded = "", "vllm", false
 	m.createRun()()
-	if got["llm_backend"] != "vllm" {
-		t.Errorf("choosing vLLM sent %v", got)
+	if got["max_steps"] != 8.0 || got["llm_backend"] != "vllm" || got["grounded"] != false {
+		t.Errorf("no steps, vLLM and the older mode sent %v", got)
+	}
+	m.scenario.Config["max_steps"] = 5.0
+	m.createRun()()
+	if got["max_steps"] != 5.0 {
+		t.Errorf("a scenario that ends after 5 steps was started with %v", got["max_steps"])
+	}
+}
+
+func TestLauncherSaysWhatTheRunCosts(t *testing.T) {
+	m := newFocusedLauncher()
+	m.scenario = &api.ScenarioResponse{AgentTemplates: []map[string]interface{}{{"role": "environment"}, {"role": "human"}, {"role": "human"}}}
+	if got := m.cost(); got != "2 people, 8 steps: about 24 model calls" {
+		t.Errorf("grounded: %q", got)
+	}
+	m.answers.maxSteps = "1"
+	m.answers.grounded = false
+	if got := m.cost(); got != "2 people, 1 step: up to about 7 model calls" {
+		t.Errorf("older mode: %q", got)
+	}
+	m.answers.maxSteps = "x"
+	if got := m.cost(); got != "" {
+		t.Errorf("a count for an invalid number of steps: %q", got)
+	}
+}
+
+func TestARunThatHasNotStartedCanBeStarted(t *testing.T) {
+	var sent string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			var body api.RunControl
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			sent = body.Action
+		}
+		fmt.Fprint(w, `{}`)
+	}))
+	defer srv.Close()
+
+	a := openDashboard(t, "pending", 120, 40)
+	a.session.client = api.NewClient(srv.URL)
+	a.session.run.MaxSteps, a.session.state.MaxSteps, a.session.state.Step = -5, -5, 0
+	out := ansi.Strip(a.render())
+	for _, want := range []string{"not started", "Press Space to start it", "Space start"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "Waiting for the first turn") || strings.Contains(out, "-5") {
+		t.Errorf("a run that never started shows:\n%s", out)
+	}
+
+	a, cmd := keys(t, a, "s", "s")
+	if cmd != nil {
+		t.Error("s stopped a run that is not going on")
+	}
+	a, cmd = keys(t, a, "space")
+	if cmd == nil {
+		t.Fatal("Space did nothing")
+	}
+	done := cmd()
+	if sent != "start" {
+		t.Errorf("Space sent %q", sent)
+	}
+
+	// The people only exist from now on, and nothing said meanwhile may be lost.
+	m, cmd := a.Update(done)
+	a = m.(App)
+	if cmd == nil {
+		t.Fatal("the records were not read again after the start")
+	}
+	stream := &api.Stream{}
+	a.session.stream = stream
+	a.session.update(sessionEventsMsg{s: a.session, stream: stream, ok: true, batch: []api.WSMessage{
+		{Event: "message", Data: map[string]interface{}{"data": map[string]interface{}{"from_agent": "b", "content": "I hear you.", "step_index": 4.0}}},
+	}})
+	fresh := records(t, "running")
+	fresh.s = a.session
+	a.session.update(fresh)
+	if last, _ := a.session.state.At(a.session.state.Seq() - 1); last.Speech != "I hear you." || a.session.intent != "" {
+		t.Errorf("after the start: %+v, still %q", last, a.session.intent)
+	}
+
+	a = openDashboard(t, "pending", 120, 40)
+	a.dashboard.readOnly = true
+	if out := ansi.Strip(a.render()); strings.Contains(out, "Space") {
+		t.Errorf("a read-only visitor is told to start the run:\n%s", out)
+	}
+	if _, cmd = keys(t, a, "space"); cmd != nil {
+		t.Error("a read-only visitor started a run")
+	}
+}
+
+func TestARunKeepsItsScenarioNameAndSaysWhenNoModelAnswered(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/api/runs/r":
+			fmt.Fprint(w, `{"id":"r","scenario_id":"s","status":"completed","scenario_name":"Flood","llm_backend":"stub"}`)
+		case strings.HasPrefix(r.URL.Path, "/api/scenarios/"):
+			fmt.Fprint(w, `{"id":"s","name":"Renamed since"}`)
+		default:
+			fmt.Fprint(w, `[]`)
+		}
+	}))
+	defer srv.Close()
+	got := loadRun(api.NewClient(srv.URL), "r")
+	if got.err != nil || got.title != "Flood" {
+		t.Errorf("title %q, error %v", got.title, got.err)
+	}
+	if name := scenarioOf(*got.run, map[string]string{"s": "Renamed since"}); name != "Flood" {
+		t.Errorf("the list calls it %q", name)
+	}
+
+	a := openDashboard(t, "completed", 80, 24)
+	data := records(t, "completed")
+	yes := true
+	a.session.run.LLMBackend, data.run.LLMBackend = "stub", "stub"
+	a.session.run.Grounded, data.run.Grounded = &yes, &yes
+	r := NewReplayModel(nil, "run-12345678")
+	r, _ = r.Update(replayLoadedMsg{runID: "run-12345678", data: data})
+	for _, out := range []string{a.render(), r.View(80, 24)} {
+		top, _, _ := strings.Cut(ansi.Strip(out), "\n")
+		if !strings.Contains(top, "no model") || !strings.Contains(top, "grounded") {
+			t.Errorf("80 columns leave no room for the mode and the missing model: %q", top)
+		}
+	}
+}
+
+func TestScreensShowTheModeOfARun(t *testing.T) {
+	yes, no := true, false
+	for want, grounded := range map[string]*bool{"grounded": &yes, "older mode": &no, "": nil} {
+		a := openDashboard(t, "running", 120, 40)
+		a.session.run.Grounded = grounded
+		data := records(t, "completed")
+		data.run.Grounded = grounded
+		r := NewReplayModel(nil, "run-12345678")
+		r, _ = r.Update(replayLoadedMsg{runID: "run-12345678", data: data})
+		for _, out := range []string{ansi.Strip(a.render()), ansi.Strip(r.View(120, 40))} {
+			top, _, _ := strings.Cut(out, "\n")
+			if want == "" && (strings.Contains(top, "grounded") || strings.Contains(top, "older")) || !strings.Contains(top, want) {
+				t.Errorf("want mode %q in %q", want, top)
+			}
+		}
 	}
 }

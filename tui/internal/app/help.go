@@ -107,7 +107,7 @@ func bindingsForScreen(screen Screen) []key.Binding {
 			kb("Enter", "Next field / start run", "enter"),
 			kb("Tab", "Next field", "tab"),
 			kb("Shift+Tab", "Prev field", "shift+tab"),
-			kb("←/→", "Change model server", "left", "right"),
+			kb("←/→", "Change mode or model server", "left", "right"),
 			kb("q/Esc", "Back", "q", "esc"),
 		}
 	case ScreenDashboard:
@@ -123,7 +123,7 @@ func bindingsForScreen(screen Screen) []key.Binding {
 			kb("n", "Network: what to count", "n"),
 			kb("g", "Everyone at once", "g"),
 			kb("t", "Theater", "t"),
-			kb("Space", "Pause/resume the run", "space"),
+			kb("Space", "Start, pause, resume", "space"),
 			kb("s, s", "Stop the run", "s"),
 			kb("r", "Replay a finished run", "r"),
 			kb("q/Esc", "Back", "q", "esc"),
@@ -194,7 +194,7 @@ func footerBindingsForScreen(screen Screen) []key.Binding {
 			kb("Enter", "next, then start", "enter"),
 			kb("Tab", "next field", "tab"),
 			kb("q/Esc", "back", "q", "esc"),
-			kb("←/→", "server", "left", "right"),
+			kb("←/→", "change", "left", "right"),
 			help,
 		}
 	case ScreenHistory:

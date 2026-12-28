@@ -31,20 +31,20 @@ type runSelection struct {
 // runOptionLabel is the option text for a run. Fixed columns keep a list of
 // runs readable; the scenario comes last because it is the only long part.
 func runOptionLabel(r api.RunResponse, scenario string) string {
-	return fmt.Sprintf("#%s  %-9s  step %-9s  %s", shortID(r.ID), r.Status, fmt.Sprintf("%d/%d", r.CurrentStep, r.MaxSteps), scenario)
+	return fmt.Sprintf("#%s  %-9s  step %-9s  %s", shortID(r.ID), r.Status, progress(r.CurrentStep, r.MaxSteps), scenario)
 }
 
 // buildHistoryForm builds the run history browser as a huh form.
 func buildHistoryForm(runs []api.RunResponse, names map[string]string, width int, sel *runSelection) (*huh.Form, *huh.Select[string]) {
 	opts := make([]huh.Option[string], 0, len(runs))
 	for _, r := range runs {
-		opts = append(opts, huh.NewOption(components.Cut(runOptionLabel(r, nameOfScenario(names, r.ScenarioID)), width-6), r.ID))
+		opts = append(opts, huh.NewOption(components.Cut(runOptionLabel(r, scenarioOf(r, names)), width-6), r.ID))
 	}
 
 	selectField := huh.NewSelect[string]().
 		Key(keyRun).
 		Title("Past and running runs").
-		Description("Finished runs open in the replay, running ones in the live view.").
+		Description("Finished runs open in the replay, all others in the live view.").
 		Options(opts...).
 		Value(&sel.id)
 
@@ -213,9 +213,12 @@ func (m HistoryModel) View(width, height int) string {
 	body := trimFormPad(m.form.View())
 	if run, ok := m.hoveredRun(); ok {
 		status := lipgloss.NewStyle().Foreground(theme.StatusColor(run.Status)).Render(run.Status)
-		detail := "  scenario: " + nameOfScenario(m.names, run.ScenarioID)
+		detail := "  scenario: " + scenarioOf(run, m.names)
 		if run.Seed != nil {
 			detail += fmt.Sprintf("  seed %d", *run.Seed)
+		}
+		if mode := modeName(&run); mode != "" {
+			detail += "  " + mode
 		}
 		if !run.CreatedAt.IsZero() {
 			detail += "  " + when(run)

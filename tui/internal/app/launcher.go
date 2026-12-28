@@ -52,8 +52,15 @@ const providerDescription = "←/→ picks: Backend default, vLLM, Ollama, OpenA
 const (
 	keyMaxSteps = "maxsteps"
 	keySeed     = "seed"
+	keyMode     = "mode"
 	keyProvider = "provider"
 )
+
+// usualSteps is how long a run is unless told otherwise. The built-in scenarios
+// allow 100 steps, which is hours on a local model.
+const usualSteps = 8
+
+const modeDescription = "People know only what they see or hear, and can help each other."
 
 // launcherAnswers holds the storage the huh fields are bound to.
 //
@@ -63,10 +70,11 @@ const (
 type launcherAnswers struct {
 	maxSteps string
 	seed     string
+	grounded bool
 	provider string
 }
 
-// validateMaxSteps accepts a blank value (use the backend default) or a whole
+// validateMaxSteps accepts a blank value (use the suggested number) or a whole
 // number of steps in 1..10000.
 func validateMaxSteps(s string) error {
 	v := strings.TrimSpace(s)
@@ -99,8 +107,8 @@ func validateSeed(s string) error {
 // and a provider pill row driven by a providerIndex. Field validators now report
 // inline, and the inline Select reproduces the pill row.
 //
-// defaultSteps is what a blank Max Steps means for this scenario.
-func buildLauncherForm(a *launcherAnswers, defaultSteps string) *huh.Form {
+// steps is what a blank Max Steps means for this scenario.
+func buildLauncherForm(a *launcherAnswers, steps int) *huh.Form {
 	opts := make([]huh.Option[string], 0, len(inferenceProviders))
 	for _, p := range inferenceProviders {
 		opts = append(opts, huh.NewOption(providerLabels[p], p))
@@ -111,7 +119,7 @@ func buildLauncherForm(a *launcherAnswers, defaultSteps string) *huh.Form {
 			huh.NewInput().
 				Key(keyMaxSteps).
 				Title("Max steps").
-				Placeholder(defaultSteps).
+				Placeholder(strconv.Itoa(steps)).
 				CharLimit(5).
 				Validate(validateMaxSteps).
 				Value(&a.maxSteps),
@@ -122,6 +130,13 @@ func buildLauncherForm(a *launcherAnswers, defaultSteps string) *huh.Form {
 				CharLimit(10).
 				Validate(validateSeed).
 				Value(&a.seed),
+			huh.NewSelect[bool]().
+				Key(keyMode).
+				Title("Mode").
+				Description(modeDescription).
+				Inline(true).
+				Options(huh.NewOption("Grounded", true), huh.NewOption("Older mode: everybody is told everything", false)).
+				Value(&a.grounded),
 			huh.NewSelect[string]().
 				Key(keyProvider).
 				Title("Model server").
@@ -138,9 +153,6 @@ func buildLauncherForm(a *launcherAnswers, defaultSteps string) *huh.Form {
 		// second, differently-worded copy of the same hints.
 		WithShowHelp(false)
 }
-
-// unknownSteps stands in until the scenario has loaded.
-const unknownSteps = "scenario default"
 
 // --- LauncherModel ---
 
@@ -161,12 +173,12 @@ type LauncherModel struct {
 
 // NewLauncherModel creates a launcher for the given scenario.
 func NewLauncherModel(client *api.Client, scenarioID string) LauncherModel {
-	answers := &launcherAnswers{provider: serverDefault}
+	answers := &launcherAnswers{provider: serverDefault, grounded: true}
 	return LauncherModel{
 		client:     client,
 		scenarioID: scenarioID,
 		answers:    answers,
-		form:       buildLauncherForm(answers, unknownSteps),
+		form:       buildLauncherForm(answers, usualSteps),
 	}
 }
 
@@ -197,8 +209,8 @@ func (m LauncherModel) Update(msg tea.Msg) (LauncherModel, tea.Cmd) {
 			m.scenario = msg.scenario
 			// The placeholder is part of the form, so the form is rebuilt with it;
 			// anything already typed lives in answers and survives.
-			if n, ok := m.scenario.Config["max_steps"].(float64); ok && n > 0 {
-				return m.rebuild(fmt.Sprintf("%.0f", n))
+			if m.defaultSteps() != usualSteps {
+				return m.rebuild()
 			}
 		}
 		return m, nil
@@ -209,7 +221,7 @@ func (m LauncherModel) Update(msg tea.Msg) (LauncherModel, tea.Cmd) {
 			m.err = msg.err
 			// A submitted form stays submitted, and would launch again on the
 			// next key whatever it was. Start a fresh one with the same answers.
-			return m.rebuild(m.defaultSteps())
+			return m.rebuild()
 		}
 		return m, func() tea.Msg {
 			return SwitchScreenMsg{
@@ -259,18 +271,47 @@ func (m LauncherModel) Update(msg tea.Msg) (LauncherModel, tea.Cmd) {
 	return m, cmd
 }
 
-// defaultSteps is the scenario's own step limit, as text.
-func (m LauncherModel) defaultSteps() string {
+// defaultSteps is the usual length, or the scenario's own limit if that is shorter.
+func (m LauncherModel) defaultSteps() int {
 	if m.scenario != nil {
-		if n, ok := m.scenario.Config["max_steps"].(float64); ok && n > 0 {
-			return fmt.Sprintf("%.0f", n)
+		if n, ok := m.scenario.Config["max_steps"].(float64); ok && n >= 1 && n < usualSteps {
+			return int(n)
 		}
 	}
-	return unknownSteps
+	return usualSteps
 }
 
-func (m LauncherModel) rebuild(steps string) (LauncherModel, tea.Cmd) {
-	m.form = buildLauncherForm(m.answers, steps)
+// steps is what the form asks for right now; ok is false while it is not a
+// valid number.
+func (m LauncherModel) steps() (n int, ok bool) {
+	v := strings.TrimSpace(m.answers.maxSteps)
+	if v == "" {
+		return m.defaultSteps(), true
+	}
+	if validateMaxSteps(v) != nil {
+		return 0, false
+	}
+	n, err := strconv.Atoi(v)
+	return n, err == nil
+}
+
+// cost says how many model calls the run will take. A grounded person takes one
+// per step and the environment one. In the older mode a person takes up to three
+// per step, and not everybody gets a turn.
+func (m LauncherModel) cost() string {
+	steps, ok := m.steps()
+	if m.scenario == nil || !ok {
+		return ""
+	}
+	n := headCount(*m.scenario)
+	if m.answers.grounded {
+		return fmt.Sprintf("%s, %s: about %s", people(*m.scenario), count(steps, "step"), count(n*steps+steps, "model call"))
+	}
+	return fmt.Sprintf("%s, %s: up to about %s", people(*m.scenario), count(steps, "step"), count(3*n*steps+steps, "model call"))
+}
+
+func (m LauncherModel) rebuild() (LauncherModel, tea.Cmd) {
+	m.form = buildLauncherForm(m.answers, m.defaultSteps())
 	m.resizeForm()
 	return m, m.form.Init()
 }
@@ -280,11 +321,11 @@ func (m LauncherModel) resizeForm() {
 	m.form.WithHeight(launcherFormHeight(m.height))
 }
 
-// launcherFormHeight leaves two rows for the title, one for a message and one
-// for the footer. Three fields with borders take 14 rows, so all of them fit a
-// 24-line window; below that huh scrolls to the focused one.
+// launcherFormHeight leaves a row each for the title, the line under the form
+// and the footer. Four fields with borders take 21 rows, so all of them just fit
+// a 24-line window; below that huh scrolls to the focused one.
 func launcherFormHeight(height int) int {
-	return min(max(height-5, 6), 30)
+	return min(max(height-3, 6), 30)
 }
 
 // View renders the launcher form.
@@ -298,7 +339,7 @@ func (m LauncherModel) View(width, height int) string {
 	title := theme.MutedText.Render("Loading scenario...")
 	var about []string
 	if m.scenario != nil {
-		title = theme.Title.Render(components.Cut("Run "+scenarioName(m.scenario.Name), w-14)) + theme.MutedText.Render("  "+people(*m.scenario))
+		title = theme.Title.Render(components.Cut("Run "+scenarioName(m.scenario.Name), w))
 		// The description only gets rows the form can spare.
 		if room := height - 6 - lipgloss.Height(form); room > 0 {
 			about = components.WrapMax(live.Clean(m.scenario.Description), w, min(room, 5))
@@ -314,6 +355,8 @@ func (m LauncherModel) View(width, height int) string {
 		parts = append(parts, theme.HazardMedium.Render("Starting the run..."))
 	case m.err != nil:
 		parts = append(parts, theme.ErrorText.Render(components.Cut("Not started: "+m.err.Error(), w)))
+	default:
+		parts = append(parts, theme.TokenText.Render(" "+m.cost()))
 	}
 
 	// No outer frame: every huh field already renders a rounded focus ring, and
@@ -327,17 +370,10 @@ func (m LauncherModel) createRun() tea.Cmd {
 	client := m.client
 	scenarioID := m.scenarioID
 	answers := m.answers
+	steps, _ := m.steps()
 
 	return func() tea.Msg {
-		req := api.RunCreate{
-			ScenarioID: scenarioID,
-		}
-
-		if v := strings.TrimSpace(answers.maxSteps); v != "" {
-			if n, err := strconv.Atoi(v); err == nil {
-				req.MaxSteps = &n
-			}
-		}
+		req := api.RunCreate{ScenarioID: scenarioID, MaxSteps: &steps, Grounded: &answers.grounded}
 		if v := strings.TrimSpace(answers.seed); v != "" {
 			if n, err := strconv.Atoi(v); err == nil {
 				req.Seed = &n

@@ -48,6 +48,7 @@ type RunCreate struct {
 	Seed       *int    `json:"seed,omitempty"`
 	MaxSteps   *int    `json:"max_steps,omitempty"`
 	LLMBackend *string `json:"llm_backend,omitempty"`
+	Grounded   *bool   `json:"grounded,omitempty"`
 }
 
 type RunResponse struct {
@@ -57,6 +58,9 @@ type RunResponse struct {
 	CurrentStep int                    `json:"current_step"`
 	MaxSteps    int                    `json:"max_steps"`
 	Seed        *int                   `json:"seed,omitempty"`
+	Grounded    *bool                  `json:"grounded,omitempty"`      // nil from a server that does not report it
+	LLMBackend  string                 `json:"llm_backend,omitempty"`   // what answered; empty until the run starts
+	Scenario    string                 `json:"scenario_name,omitempty"` // as it was called when the run started
 	WorldState  map[string]interface{} `json:"world_state"`
 	Metrics     map[string]interface{} `json:"metrics"`
 	Evaluation  map[string]interface{} `json:"evaluation"`

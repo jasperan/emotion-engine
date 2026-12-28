@@ -141,6 +141,16 @@ func Feed(s *live.State, f Filter, anchor, w, h int) string {
 	return c.Box(title, right, lines, w, h, theme.Dim)
 }
 
+// NotStarted stands in for the feed of a run that was created but never started.
+func NotStarted(canStart bool, w, h int) string {
+	iw, _ := c.BoxInner(w, h)
+	lines := note("This run has not started yet.", iw)
+	if canStart {
+		lines = c.Styled(c.Wrap("This run has not started yet. Press Space to start it.", iw), text)
+	}
+	return c.Box(head.Render("Feed"), "", lines, w, h, theme.Dim)
+}
+
 // Step draws only what happened in the latest step, from the top. It also
 // returns how far it can be scrolled.
 func Step(s *live.State, scroll, w, h int) (view string, maxScroll int) {

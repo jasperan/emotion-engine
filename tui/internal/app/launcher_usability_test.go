@@ -306,6 +306,11 @@ func TestLauncherCompactViewFits80Columns(t *testing.T) {
 			t.Fatalf("line width %d exceeds 80 columns: %q", got, line)
 		}
 	}
+	for _, want := range []string{"Run Rising Flood", "Max steps", "Seed", "Grounded", "Backend default", "about 8 model calls"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("80x24 has no room for %q:\n%s", want, out)
+		}
+	}
 }
 
 // TestLauncherRendersProviderChoices pins that the inline Select shows every

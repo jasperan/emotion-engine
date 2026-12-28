@@ -51,16 +51,21 @@ func scenarioName(name string) string {
 // people counts the humans in a scenario. The templates also hold the
 // environment, which nobody would call a person.
 func people(s api.ScenarioResponse) string {
+	n := headCount(s)
+	if n == 1 {
+		return "1 person"
+	}
+	return fmt.Sprintf("%d people", n)
+}
+
+func headCount(s api.ScenarioResponse) int {
 	n := 0
 	for _, t := range s.AgentTemplates {
 		if role, _ := t["role"].(string); role == "" || role == "human" {
 			n++
 		}
 	}
-	if n == 1 {
-		return "1 person"
-	}
-	return fmt.Sprintf("%d people", n)
+	return n
 }
 
 // buildScenarioForm builds the scenario browser as a huh form.

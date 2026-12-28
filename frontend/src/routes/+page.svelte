@@ -1,132 +1,136 @@
 <script lang="ts">
-  import { scenarios } from '$lib/api';
-  import { goto } from '$app/navigation';
-  import { onMount } from 'svelte';
-  import { setHeader, resetHeader } from '$lib/stores/header';
-  import SimulationIntro from '$lib/components/SimulationIntro.svelte';
+	import { onMount } from 'svelte';
+	import { goto } from '$app/navigation';
+	import { runs, scenarios, type Run, type Scenario } from '$lib/api';
+	import { openingFrame } from '$lib/run-model';
+	import { count } from '$lib/format';
+	import { resetHeader, setHeader } from '$lib/stores/header';
+	import ErrorNote from '$lib/components/ErrorNote.svelte';
+	import GenerateNote from '$lib/components/GenerateNote.svelte';
+	import PlaceMap from '$lib/components/PlaceMap.svelte';
+	import RunList from '$lib/components/RunList.svelte';
 
-  let prompt = '';
-  let isLoading = false;
-  let error: string | null = null;
-  let textareaElement: HTMLTextAreaElement;
+	const PEOPLE = 5;
+	const IDEAS = [
+		{ name: 'Flash flood', prompt: 'A flash flood hits a coastal village at night. The only bridge is about to go.' },
+		{ name: 'Stuck lift', prompt: 'Five strangers are stuck in a lift while smoke spreads through the building.' },
+		{ name: 'Water shortage', prompt: 'Neighbours in a small town share a limited water supply during a drought.' }
+	];
 
-  function applySuggestion(text: string) {
-    prompt = text;
-    textareaElement?.focus();
-  }
+	let prompt = '';
+	let generating = false;
+	let generateError = '';
+	let promptBox: HTMLTextAreaElement;
 
-  async function handleSubmit() {
-    if (!prompt.trim()) return;
+	let list: Scenario[] | null = null;
+	let recent: Run[] = [];
+	let loadError = '';
 
-    isLoading = true;
-    error = null;
+	// The scene somebody last ran, or else the first in the library.
+	$: featured = list?.find((s) => s.id === recent[0]?.scenario_id) ?? list?.[0];
+	$: names = Object.fromEntries((list ?? []).map((s) => [s.id, s.name]));
+	$: opening = featured && openingFrame(featured);
 
-    try {
-      const result = await scenarios.generate({
-        prompt,
-        persona_count: 5, // Default for now, could act add controls later
-        save_to_file: true
-      });
+	async function load() {
+		loadError = '';
+		try {
+			[list, recent] = await Promise.all([scenarios.list(), runs.list()]);
+		} catch (e) {
+			loadError = (e as Error).message;
+		}
+	}
 
-      // Assuming result contains the created scenario or its ID.
-      // If the API returns the scenario object with an ID:
-      if (result && result.id) {
-          goto(`/scenarios/${result.id}`);
-      } else {
-          // Fallback or handle differently based on actual response type
-          // If need be, we can redirect to library or show success
-           goto('/library');
-      }
+	async function generate() {
+		if (!prompt.trim() || generating) return;
+		generating = true;
+		generateError = '';
+		try {
+			const { scenario } = await scenarios.generate({ prompt: prompt.trim(), persona_count: PEOPLE, save_to_file: false });
+			// Generating only returns the scene; it is in the library once it is created.
+			const created = await scenarios.create(scenario);
+			await goto(`/scenarios/${created.id}`);
+		} catch (e) {
+			generateError = (e as Error).message;
+		} finally {
+			generating = false;
+		}
+	}
 
-    } catch (e) {
-      error = e instanceof Error ? e.message : 'Failed to generate scenario';
-    } finally {
-      isLoading = false;
-    }
-  }
-
-  onMount(() => {
-    setHeader({ title: 'Simulation lab' });
-    return resetHeader;
-  });
-
-  function handleKeydown(e: KeyboardEvent) {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      handleSubmit();
-    }
-  }
+	onMount(() => {
+		setHeader({ title: 'Simulation lab' });
+		load();
+		return resetHeader;
+	});
 </script>
 
-<svelte:head><title>Emotion Engine — Social simulation lab</title><meta name="description" content="Design personality-driven scenarios and observe emergent cooperation in multi-agent simulations." /></svelte:head>
+<svelte:head>
+	<title>EmotionSim</title>
+	<meta name="description" content="Put a group of people played by a language model in a disaster and follow what each of them does, step by step." />
+</svelte:head>
 
-<div class="simulation-entry flex flex-col items-center max-w-6xl mx-auto relative">
+<div class="grid gap-x-10 gap-y-8 xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+	<div class="min-w-0 xl:pt-6">
+		<h1 class="font-display text-[34px] font-medium leading-[1.12] tracking-[-0.01em] md:text-[44px]">Put people in a disaster. Watch who does what</h1>
+		<p class="mt-4 max-w-[52ch] text-on-surface">
+			A language model plays every person, each with their own character. Follow them step by step, then change one thing and run it again.
+		</p>
 
-  <SimulationIntro />
+		<form class="mt-8" on:submit|preventDefault={generate}>
+			<label for="prompt" class="label">Describe a scene of your own</label>
+			<textarea
+				id="prompt"
+				bind:this={promptBox}
+				bind:value={prompt}
+				class="input"
+				rows="4"
+				disabled={generating}
+				aria-describedby="prompt-hint"
+				on:keydown={(e) => {
+					if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) generate();
+				}}
+			></textarea>
+			<p id="prompt-hint" class="hint">
+				Or try
+				{#each IDEAS as idea, i}{i ? ', ' : ''}<button type="button" class="link" disabled={generating} on:click={() => { prompt = idea.prompt; promptBox.focus(); }}>{idea.name.toLowerCase()}</button>{/each}
+			</p>
+			<div class="mt-4 flex flex-wrap items-center gap-x-4 gap-y-3">
+				<button type="submit" class="btn btn-primary" disabled={generating || !prompt.trim()}>{generating ? 'Writing the scene' : `Create it with ${PEOPLE} people`}</button>
+				{#if generating}
+					<div class="min-w-0 flex-1 basis-60"><GenerateNote /></div>
+				{:else}
+					<a href="/scenarios/generate" class="link text-sm">More options</a>
+				{/if}
+			</div>
+			{#if generateError}<div class="mt-4"><ErrorNote message={generateError} /></div>{/if}
+		</form>
+	</div>
 
-  <div class="sim-prompt-heading border-t border-outline/15"><span>01 / Set the scene</span><span>Start with a question worth exploring</span></div>
-
-  <!-- Chat Input Area -->
-  <div class="w-full relative">
-      <div class="sim-composer relative bg-surface rounded-lg border border-outline/40 overflow-hidden focus-within:border-flood-500 transition-colors duration-150">
-         <textarea
-            bind:this={textareaElement}
-            bind:value={prompt}
-            on:keydown={handleKeydown}
-            class="w-full bg-transparent border-0 p-4 text-base text-on-background placeholder:text-on-surface/60 focus:ring-0 resize-none min-h-[120px]"
-            placeholder="Describe a scenario"
-            disabled={isLoading}
-            aria-label="Simulation prompt"
-            aria-invalid={error ? 'true' : undefined}
-            aria-errormessage={error ? 'prompt-error' : undefined}
-         ></textarea>
-
-         <div class="flex justify-between items-center px-4 pb-3">
-             <div class="flex gap-2">
-                 <span class="sim-composer-hint">5 personalities · Enter to generate</span>
-             </div>
-             <button
-                on:click={handleSubmit}
-                disabled={!prompt.trim() || isLoading}
-                class="btn-icon p-2 rounded-lg bg-surface-alt text-on-surface hover:bg-flood-500 hover:text-white transition-colors duration-150 disabled:opacity-30 disabled:cursor-not-allowed"
-                aria-label={isLoading ? "Generating scenario" : "Send prompt"}
-             >
-                {#if isLoading}
-                  <div class="w-5 h-5 border-2 border-current border-t-transparent rounded-full animate-spin"></div>
-                {:else}
-                  <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-up"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></svg>
-                {/if}
-             </button>
-         </div>
-      </div>
-
-      {#if error}
-         <div id="prompt-error" role="alert" class="mt-4 text-red-400 text-sm">
-            {error}
-         </div>
-      {/if}
-  </div>
-
-  <p class="w-full mt-3 text-sm text-on-surface/60">
-    Example: five neighbours in a small town share a limited water supply during a drought
-  </p>
-
-  <!-- Suggestions / Chips -->
-  {#if !isLoading && !prompt}
-  <div class="mt-6 flex flex-wrap justify-start gap-2 self-start">
-      <button on:click={() => applySuggestion("Disaster Strike: A flash flood hits a coastal village.")} class="flex items-center gap-2 px-4 py-2 rounded-lg bg-surface border border-outline/30 text-sm text-on-surface hover:bg-surface-alt hover:border-outline/50 hover:text-on-background transition-colors duration-150 cursor-pointer">
-          <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-on-surface/50"><path d="M2 12c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/><path d="M2 18c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/></svg>
-          Flash flood
-      </button>
-      <button on:click={() => applySuggestion("Mystery: Guests at a dinner party discover a theft.")} class="flex items-center gap-2 px-4 py-2 rounded-lg bg-surface border border-outline/30 text-sm text-on-surface hover:bg-surface-alt hover:border-outline/50 hover:text-on-background transition-colors duration-150 cursor-pointer">
-          <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-on-surface/50"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
-          Dinner party mystery
-      </button>
-       <button on:click={() => applySuggestion("Negotiation: Three companies bidding for a contract.")} class="flex items-center gap-2 px-4 py-2 rounded-lg bg-surface border border-outline/30 text-sm text-on-surface hover:bg-surface-alt hover:border-outline/50 hover:text-on-background transition-colors duration-150 cursor-pointer">
-          <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-on-surface/50"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-          Contract negotiation
-      </button>
-  </div>
-  {/if}
-
+	<section class="min-w-0" aria-label="A scene from the library">
+		{#if loadError}
+			<ErrorNote message={loadError} onRetry={load} />
+		{:else if !list}
+			<div role="status" class="skeleton h-[460px]"><span class="sr-only">Loading</span></div>
+		{:else if featured && opening}
+			<div class="card">
+				<div class="mb-5 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+					<div class="min-w-0">
+						<h2 class="break-words font-display text-xl font-medium">{featured.name}</h2>
+						<p class="mt-1 text-sm text-on-surface">Where everybody is before the first step</p>
+					</div>
+					<a href="/scenarios/{featured.id}" class="btn btn-secondary">Open this scene</a>
+				</div>
+				<PlaceMap places={featured.config.initial_state?.locations ?? {}} people={opening.people} danger={opening.danger} />
+			</div>
+			<p class="mt-3 text-sm text-on-surface"><a href="/library" class="link">See all {count(list.length, 'scenario')}</a></p>
+		{:else}
+			<div class="card text-sm text-on-surface">The library is empty. Describe a scene to begin, or <a class="link" href="/scenarios/new">write one by hand</a>.</div>
+		{/if}
+	</section>
 </div>
+
+{#if recent.length}
+	<section class="mt-12" aria-labelledby="recent-title">
+		<h2 id="recent-title" class="mb-4 text-base font-medium">Latest runs</h2>
+		<RunList runs={recent.slice(0, 4)} {names} />
+	</section>
+{/if}

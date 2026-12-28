@@ -1,48 +1,84 @@
-// API client for EmotionSim backend
+// API client for the EmotionSim backend.
+import { env } from '$env/dynamic/public';
+import { describeFailure } from './api-errors';
 
-const API_BASE = '/api';
+// Same origin by default (the dev server proxies /api, see vite.config.ts).
+// A deployed build talks to PUBLIC_API_URL, e.g. http://localhost:8000.
+export const API_BASE = `${(env.PUBLIC_API_URL ?? '').replace(/\/+$/, '')}/api`;
 
-// Types
+export type RunStatus = 'pending' | 'running' | 'paused' | 'completed' | 'failed' | 'cancelled';
+
+export interface Place {
+	description?: string;
+	nearby?: string[];
+	[key: string]: unknown;
+}
+
+export interface AgentSnapshot {
+	name: string;
+	role: string;
+	location?: string;
+	stress_level?: number;
+	health?: number;
+	inventory?: string[];
+}
+
+export interface WorldState {
+	hazard_level?: number;
+	locations?: Record<string, Place>;
+	events?: unknown[];
+	agents?: Record<string, AgentSnapshot>;
+	[key: string]: unknown;
+}
+
+export interface StepAction {
+	agent_id?: string;
+	agent_name?: string;
+	action_type: string;
+	target?: string | null;
+	parameters?: Record<string, unknown>;
+}
+
 export interface RunStep {
 	step_index: number;
-	state_snapshot: Record<string, unknown>;
-	actions: Record<string, unknown>[];
+	state_snapshot: WorldState;
+	actions: StepAction[];
 	step_metrics: Record<string, unknown>;
 }
 
-export interface RunMetrics {
-	run_id: string;
-	status: string;
-	current_step: number;
-	metrics: Record<string, unknown>;
-}
-
-export interface DatalakeCompare {
-	run_ids: string[];
-	metrics: Record<string, Record<string, number | null>>;
-	total_metrics: number;
+export interface Evaluation {
+	scores?: Record<string, number>;
+	narrative?: string;
+	error?: string;
 }
 
 export interface Run {
 	id: string;
 	scenario_id: string;
-	status: 'pending' | 'running' | 'paused' | 'completed' | 'failed' | 'cancelled';
+	status: RunStatus;
 	current_step: number;
 	max_steps: number;
 	seed: number | null;
-	world_state: Record<string, unknown>;
+	world_state: WorldState;
 	metrics: Record<string, unknown>;
-	evaluation: Record<string, unknown>;
+	evaluation: Evaluation;
 	created_at: string;
 	started_at: string | null;
 	completed_at: string | null;
+}
+
+/** What the engine holding a run in memory reports. The stored run row does not record a pause. */
+export interface EngineStatus {
+	status: 'idle' | 'initializing' | 'running' | 'paused' | 'completing' | 'not_found' | string;
+	current_step?: number;
+	max_steps?: number | null;
 }
 
 export interface AgentPlan {
 	goal: string;
 	current_step: string;
 	step_progress: string;
-	deadline_step: number;
+	deadline_step: number | null;
 }
 
 export interface Agent {
@@ -51,7 +87,7 @@ export interface Agent {
 	role: string;
 	model_id: string;
 	provider: string;
-	persona: Record<string, unknown> | null;
+	persona: Partial<Persona> | null;
 	dynamic_state: Record<string, unknown> | null;
 	is_active: boolean;
 	current_plan?: AgentPlan | null;
@@ -60,21 +96,27 @@ export interface Agent {
 
 export interface Message {
 	id: string;
-	run_id: string;
 	from_agent_id: string | null;
 	to_target: string;
 	message_type: string;
 	content: string;
-	metadata: Record<string, unknown>;
 	step_index: number;
 	timestamp: string;
+}
+
+export interface WorldConfig {
+	name: string;
+	description?: string;
+	initial_state?: WorldState;
+	max_steps?: number | null;
+	[key: string]: unknown;
 }
 
 export interface Scenario {
 	id: string;
 	name: string;
 	description: string;
-	config: Record<string, unknown>;
+	config: WorldConfig;
 	agent_templates: AgentTemplate[];
 	created_at: string;
 	updated_at: string;
@@ -85,15 +127,16 @@ export interface AgentTemplate {
 	role: 'human' | 'environment' | 'designer' | 'evaluator';
 	model_id: string;
 	provider: string;
-	persona?: Persona;
+	persona?: Persona | null;
 	goals: string[];
+	[key: string]: unknown;
 }
 
 export interface Persona {
 	name: string;
 	age: number;
 	sex: string;
-	occupation?: string;
+	occupation: string;
 	openness: number;
 	conscientiousness: number;
 	extraversion: number;
@@ -108,169 +151,100 @@ export interface Persona {
 	health: number;
 	inventory?: string[];
 	location?: string;
+	[key: string]: unknown;
 }
 
+export type ScenarioInput = Pick<Scenario, 'name' | 'description' | 'config' | 'agent_templates'>;
+
 export interface GenerateResponse {
-	id?: string;
-	scenario: {
-		name: string;
-		description: string;
-		config: Record<string, unknown>;
-		agent_templates: AgentTemplate[];
-	};
+	scenario: ScenarioInput;
 	filepath: string | null;
 	message: string;
 }
 
-// Helper function for API calls
-async function apiCall<T>(
-	endpoint: string,
-	options: RequestInit = {}
-): Promise<T> {
-	const response = await fetch(`${API_BASE}${endpoint}`, {
-		headers: {
-			'Content-Type': 'application/json',
-			...options.headers,
-		},
-		...options,
-	});
+export interface ModelHealth {
+	provider: string;
+	status: 'healthy' | 'unhealthy' | 'error';
+	error?: string;
+}
 
-	if (!response.ok) {
-		const error = await response.json().catch(() => ({ detail: response.statusText }));
-		throw new Error(error.detail || `HTTP ${response.status}`);
+export class ApiError extends Error {
+	constructor(
+		message: string,
+		/** 0 when the server could not be reached at all. */
+		readonly status: number
+	) {
+		super(message);
 	}
+}
 
+async function apiCall<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+	let response: Response;
+	try {
+		response = await fetch(`${API_BASE}${endpoint}`, {
+			...options,
+			headers: { 'Content-Type': 'application/json', ...options.headers }
+		});
+	} catch {
+		throw new ApiError(describeFailure(0, ''), 0);
+	}
+	if (!response.ok) {
+		const body = await response.text().catch(() => '');
+		const unreachable = response.status >= 500 && !body;
+		throw new ApiError(
+			describeFailure(unreachable ? 0 : response.status, body),
+			unreachable ? 0 : response.status
+		);
+	}
 	return response.json();
 }
 
-// Runs API
-export const runs = {
-	list: async (scenarioId?: string): Promise<Run[]> => {
-		const params = scenarioId ? `?scenario_id=${scenarioId}` : '';
-		return apiCall<Run[]>(`/runs${params}`);
-	},
+const post = (body?: unknown): RequestInit => ({
+	method: 'POST',
+	body: body === undefined ? undefined : JSON.stringify(body)
+});
 
-	get: async (runId: string): Promise<Run> => {
-		return apiCall<Run>(`/runs/${runId}`);
-	},
-
-	create: async (scenarioId: string, seed?: number, maxSteps?: number): Promise<Run> => {
-		return apiCall<Run>('/runs/', {
-			method: 'POST',
-			body: JSON.stringify({
-				scenario_id: scenarioId,
-				seed,
-				max_steps: maxSteps,
-			}),
-		});
-	},
-
-	control: async (runId: string, action: 'start' | 'pause' | 'resume' | 'stop' | 'step'): Promise<{ status: string; action: string; run_id: string }> => {
-		return apiCall(`/runs/${runId}/control`, {
-			method: 'POST',
-			body: JSON.stringify({ action }),
-		});
-	},
-
-	agents: async (runId: string): Promise<Agent[]> => {
-		return apiCall<Agent[]>(`/runs/${runId}/agents`);
-	},
-
-	messages: async (runId: string, agentId?: string, skip = 0, limit = 200): Promise<Message[]> => {
-		const params = new URLSearchParams({
-			skip: skip.toString(),
-			limit: limit.toString(),
-		});
-		if (agentId) params.append('agent_id', agentId);
-		return apiCall<Message[]>(`/runs/${runId}/messages?${params}`);
-	},
-
-	steps: async (runId: string): Promise<RunStep[]> => {
-		return apiCall<RunStep[]>(`/runs/${runId}/steps`);
-	},
-
-	metrics: async (runId: string): Promise<RunMetrics> => {
-		return apiCall<RunMetrics>(`/runs/${runId}/metrics`);
-	},
-};
-
-// Datalake analytics
-export const datalake = {
-	compare: async (runIds: string[]): Promise<DatalakeCompare> => {
-		return apiCall<DatalakeCompare>(`/datalake/compare?run_ids=${runIds.join(',')}`);
-	},
-};
-
-// Ollama API
-export const ollama = {
-	async models(): Promise<string[]> {
-		try {
-			const resp = await fetch('/api/ollama/models');
-			if (!resp.ok) return ['qwen3.5:27b', 'qwen3.5:4b'];
-			const data = await resp.json();
-			return data.models || [];
-		} catch {
-			return ['qwen3.5:27b', 'qwen3.5:4b'];
-		}
+/** Read every page of a list endpoint, starting after the rows already held. */
+async function readFrom<T>(endpoint: string, skip: number, pageSize: number): Promise<T[]> {
+	const rows: T[] = [];
+	for (;;) {
+		const page = await apiCall<T[]>(`${endpoint}?skip=${skip + rows.length}&limit=${pageSize}`);
+		rows.push(...page);
+		if (page.length < pageSize) return rows;
 	}
+}
+
+export const runs = {
+	list: (scenarioId?: string) =>
+		apiCall<Run[]>(`/runs/${scenarioId ? `?scenario_id=${encodeURIComponent(scenarioId)}` : ''}`),
+	get: (id: string) => apiCall<Run>(`/runs/${id}`),
+	status: (id: string) => apiCall<EngineStatus>(`/runs/${id}/status`),
+	create: (scenarioId: string, seed?: number, maxSteps?: number) =>
+		apiCall<Run>('/runs/', post({ scenario_id: scenarioId, seed, max_steps: maxSteps })),
+	control: (id: string, action: 'start' | 'pause' | 'resume' | 'stop' | 'step') =>
+		apiCall<{ status: string }>(`/runs/${id}/control`, post({ action })),
+	delete: (id: string) => apiCall<{ status: string }>(`/runs/${id}`, { method: 'DELETE' }),
+	agents: (id: string) => apiCall<Agent[]>(`/runs/${id}/agents`),
+	stepsFrom: (id: string, skip: number) => readFrom<RunStep>(`/runs/${id}/steps`, skip, 50),
+	messagesFrom: (id: string, skip: number) => readFrom<Message>(`/runs/${id}/messages`, skip, 200)
 };
 
-// Scenarios API
 export const scenarios = {
-	list: async (): Promise<Scenario[]> => {
-		return apiCall<Scenario[]>('/scenarios/');
-	},
-
-	get: async (scenarioId: string): Promise<Scenario> => {
-		return apiCall<Scenario>(`/scenarios/${scenarioId}`);
-	},
-
-	create: async (data: {
-		name: string;
-		description: string;
-		config: Record<string, unknown>;
-		agent_templates: AgentTemplate[];
-	}): Promise<Scenario> => {
-		return apiCall<Scenario>('/scenarios/', {
-			method: 'POST',
-			body: JSON.stringify(data),
-		});
-	},
-
-	update: async (scenarioId: string, data: {
-		name?: string;
-		description?: string;
-		config?: Record<string, unknown>;
-		agent_templates?: AgentTemplate[];
-	}): Promise<Scenario> => {
-		return apiCall<Scenario>(`/scenarios/${scenarioId}`, {
-			method: 'PUT',
-			body: JSON.stringify(data),
-		});
-	},
-
-	delete: async (scenarioId: string): Promise<{ status: string; id: string }> => {
-		return apiCall(`/scenarios/${scenarioId}`, {
-			method: 'DELETE',
-		});
-	},
-
-	generate: async (data: {
+	list: () => apiCall<Scenario[]>('/scenarios/'),
+	get: (id: string) => apiCall<Scenario>(`/scenarios/${id}`),
+	create: (data: ScenarioInput) => apiCall<Scenario>('/scenarios/', post(data)),
+	update: (id: string, data: ScenarioInput) =>
+		apiCall<Scenario>(`/scenarios/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+	delete: (id: string) => apiCall<{ status: string }>(`/scenarios/${id}`, { method: 'DELETE' }),
+	generate: (data: {
 		prompt: string;
-		persona_count?: number;
+		persona_count: number;
 		archetypes?: string[];
-		save_to_file?: boolean;
-	}): Promise<GenerateResponse> => {
-		return apiCall<GenerateResponse>('/scenarios/generate', {
-			method: 'POST',
-			body: JSON.stringify(data),
-		});
-	},
-
-	importFile: async (filename: string): Promise<Scenario> => {
-		return apiCall<Scenario>(`/scenarios/files/${filename}/import`, {
-			method: 'POST',
-		});
-	},
+		save_to_file: boolean;
+	}) => apiCall<GenerateResponse>('/scenarios/generate', post(data))
 };
 
+export const server = {
+	info: () => apiCall<{ message: string; version: string }>('/'),
+	model: () => apiCall<ModelHealth>('/health/llm')
+};

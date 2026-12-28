@@ -1,277 +1,83 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
-  import { setHeader, resetHeader } from '$lib/stores/header';
-  import { ollama } from '$lib/api';
+	import { onMount } from 'svelte';
+	import { API_BASE, server, type ModelHealth } from '$lib/api';
+	import { prefs } from '$lib/stores/prefs';
+	import { resetHeader, setHeader } from '$lib/stores/header';
+	import ErrorNote from '$lib/components/ErrorNote.svelte';
 
-  let autoScroll = true;
-  let compactView = false;
-  let autoFallback = true;
+	const PROVIDERS: Record<string, string> = {
+		ollama: 'Ollama',
+		vllm: 'vLLM',
+		openai: 'OpenAI',
+		stub: 'Offline mode, canned replies'
+	};
 
-  // Configuration state
-  let ollamaUrl = 'http://localhost:11434/v1';
-  let defaultModel = 'qwen3.5:27b';
-  let fallbackModel = 'qwen3.5:4b';
+	let version = '';
+	let model: ModelHealth | null = null;
+	let error = '';
+	let checking = true;
 
-  // Model list state
-  let availableModels: string[] = [];
-  let modelsLoaded = false;
-  let modelsError = false;
+	async function check() {
+		checking = true;
+		error = '';
+		try {
+			[version, model] = await Promise.all([server.info().then((i) => i.version), server.model()]);
+		} catch (e) {
+			error = (e as Error).message;
+		} finally {
+			checking = false;
+		}
+	}
 
-  let saving: Record<string, boolean> = {};
-  type StatusMessage = { type: 'success' | 'error'; text: string } | null;
-  let statusMsg: Record<string, StatusMessage> = {};
-  let timeoutIds: Record<string, NodeJS.Timeout> = {};
-
-  async function saveConfig(field: string) {
-    saving[field] = true;
-    statusMsg[field] = null; // Clear previous message
-
-    if (timeoutIds[field]) {
-      clearTimeout(timeoutIds[field]);
-    }
-
-    // Simulate API delay
-    await new Promise(r => setTimeout(r, 800));
-
-    saving[field] = false;
-    statusMsg[field] = { type: 'success', text: 'Saved successfully' };
-
-    // Clear success message after 3s
-    timeoutIds[field] = setTimeout(() => {
-        if (statusMsg[field]?.type === 'success') {
-            statusMsg[field] = null;
-        }
-    }, 3000);
-  }
-
-  async function loadModels() {
-    try {
-      const models = await ollama.models();
-      availableModels = models;
-      modelsLoaded = true;
-      modelsError = models.length === 0;
-    } catch {
-      modelsError = true;
-      modelsLoaded = true;
-    }
-  }
-
-  onMount(() => {
-    setHeader({ title: 'Settings' });
-    loadModels();
-    return resetHeader;
-  });
+	onMount(() => {
+		setHeader({ title: 'Settings' });
+		check();
+		return resetHeader;
+	});
 </script>
 
-<div class="max-w-4xl mx-auto space-y-8">
-    <div class="border-b border-outline/15 pb-6">
-        <h1 class="font-display text-2xl font-medium tracking-tight text-on-background">Settings</h1>
-        <p class="text-on-surface/60 mt-1.5 text-sm">Manage your simulation environment and API configurations.</p>
-    </div>
+<svelte:head><title>Settings | EmotionSim</title></svelte:head>
 
-    <div class="grid gap-8">
-        <!-- LLM Configuration -->
-        <section class="card">
-            <h2 class="text-xl font-semibold mb-6 flex items-center gap-2">
-                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-primary"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l2 2m-2-2l-2-2"/></svg>
-                LLM Configuration
-            </h2>
-            <div class="space-y-6">
-                <div class="space-y-2">
-                    <label for="ollama-url" class="text-sm font-medium text-on-surface">Ollama Base URL</label>
-                    <div class="flex gap-2">
-                        <input
-                            bind:value={ollamaUrl}
-                            type="text"
-                            id="ollama-url"
-                            placeholder="http://localhost:11434/v1"
-                            class="input flex-1"
-                        />
-                        <button
-                            class="btn btn-secondary min-w-[80px]"
-                            on:click={() => saveConfig('ollamaUrl')}
-                            disabled={saving['ollamaUrl']}
-                        >
-                            {#if saving['ollamaUrl']}
-                                <div class="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin mx-auto"></div>
-                            {:else}
-                                Save
-                            {/if}
-                        </button>
-                    </div>
-                    <div class="flex justify-between items-start">
-                        <p class="text-xs text-on-surface/50">The endpoint for your Ollama instance (OpenAI-compatible).</p>
-                        {#if statusMsg['ollamaUrl']}
-                            <span role="alert" class="text-xs {statusMsg['ollamaUrl'].type === 'success' ? 'text-green-500' : 'text-red-500'} animate-in fade-in">
-                                {statusMsg['ollamaUrl'].text}
-                            </span>
-                        {/if}
-                    </div>
-                </div>
+<div class="max-w-[720px]">
+	<h1 class="font-display text-[28px] font-medium leading-tight">Settings</h1>
 
-                <div class="space-y-2">
-                    <label for="default-model" class="text-sm font-medium text-on-surface">Primary Model</label>
-                    <div class="flex gap-2">
-                        {#if modelsLoaded && !modelsError && availableModels.length > 0}
-                            <select
-                                bind:value={defaultModel}
-                                id="default-model"
-                                class="input flex-1"
-                            >
-                                {#each availableModels as model}
-                                    <option value={model}>{model}</option>
-                                {/each}
-                            </select>
-                        {:else}
-                            <input
-                                bind:value={defaultModel}
-                                type="text"
-                                id="default-model"
-                                placeholder="qwen3.5:27b"
-                                class="input flex-1"
-                            />
-                        {/if}
-                        <button
-                            class="btn btn-secondary min-w-[80px]"
-                            on:click={() => saveConfig('defaultModel')}
-                            disabled={saving['defaultModel']}
-                        >
-                             {#if saving['defaultModel']}
-                                <div class="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin mx-auto"></div>
-                            {:else}
-                                Save
-                            {/if}
-                        </button>
-                    </div>
-                    <div class="flex justify-between items-start">
-                         <p class="text-xs text-on-surface/50">The primary model to use for simulations.</p>
-                         {#if statusMsg['defaultModel']}
-                            <span role="alert" class="text-xs {statusMsg['defaultModel'].type === 'success' ? 'text-green-500' : 'text-red-500'} animate-in fade-in">
-                                {statusMsg['defaultModel'].text}
-                            </span>
-                        {/if}
-                    </div>
-                </div>
+	<section class="card mt-6" aria-labelledby="display-title">
+		<h2 id="display-title" class="text-base font-medium">Run page</h2>
+		<p class="hint">Kept in this browser.</p>
+		<label class="mt-3 flex cursor-pointer items-start gap-3 py-2">
+			<input type="checkbox" class="mt-1 h-4 w-4 shrink-0" bind:checked={$prefs.followLive} />
+			<span>Follow a run as it happens<span class="block text-sm text-muted">Open on the newest step and move along with each new one.</span></span>
+		</label>
+		<label class="flex cursor-pointer items-start gap-3 py-2">
+			<input type="checkbox" class="mt-1 h-4 w-4 shrink-0" bind:checked={$prefs.compactLog} />
+			<span>Shorter step log<span class="block text-sm text-muted">Leave out what people think and do not say.</span></span>
+		</label>
+	</section>
 
-                <div class="space-y-2">
-                    <label for="fallback-model" class="text-sm font-medium text-on-surface">Fallback Model</label>
-                    <div class="flex gap-2">
-                        {#if modelsLoaded && !modelsError && availableModels.length > 0}
-                            <select
-                                bind:value={fallbackModel}
-                                id="fallback-model"
-                                class="input flex-1"
-                            >
-                                {#each availableModels as model}
-                                    <option value={model}>{model}</option>
-                                {/each}
-                            </select>
-                        {:else}
-                            <input
-                                bind:value={fallbackModel}
-                                type="text"
-                                id="fallback-model"
-                                placeholder="qwen3.5:4b"
-                                class="input flex-1"
-                            />
-                        {/if}
-                        <button
-                            class="btn btn-secondary min-w-[80px]"
-                            on:click={() => saveConfig('fallbackModel')}
-                            disabled={saving['fallbackModel']}
-                        >
-                             {#if saving['fallbackModel']}
-                                <div class="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin mx-auto"></div>
-                            {:else}
-                                Save
-                            {/if}
-                        </button>
-                    </div>
-                    <div class="flex justify-between items-start">
-                         <p class="text-xs text-on-surface/50">Used when the primary model is unavailable or fails.</p>
-                         {#if statusMsg['fallbackModel']}
-                            <span role="alert" class="text-xs {statusMsg['fallbackModel'].type === 'success' ? 'text-green-500' : 'text-red-500'} animate-in fade-in">
-                                {statusMsg['fallbackModel'].text}
-                            </span>
-                        {/if}
-                    </div>
-                </div>
-
-                <div class="flex items-center justify-between p-3 bg-surface-alt/20 rounded-lg">
-                    <div id="label-autofallback">
-                        <span class="block font-medium text-sm">Auto-Fallback</span>
-                        <span class="text-xs text-on-surface/60">Automatically switch to fallback model on primary failure.</span>
-                    </div>
-                    <button
-                        role="switch"
-                        aria-checked={autoFallback}
-                        aria-labelledby="label-autofallback"
-                        on:click={() => autoFallback = !autoFallback}
-                        class="w-12 h-6 rounded-full border relative shadow-inner transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary {autoFallback ? 'bg-primary/20 border-primary/30' : 'bg-outline/20 border-outline/30'}"
-                    >
-                        <div class="absolute top-1 left-1 w-4 h-4 rounded-full transition-transform {autoFallback ? 'translate-x-6 bg-primary' : 'translate-x-0 bg-outline'}"></div>
-                    </button>
-                </div>
-            </div>
-        </section>
-
-        <!-- UI Preferences -->
-        <section class="card">
-            <h2 class="text-xl font-semibold mb-6 flex items-center gap-2">
-                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-primary"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
-                Interface Preferences
-            </h2>
-            <div class="space-y-4">
-                <div class="flex items-center justify-between p-3 bg-surface-alt/20 rounded-lg">
-                    <div id="label-autoscroll">
-                        <span class="block font-medium">Auto-scroll Message Log</span>
-                        <span class="text-xs text-on-surface/60">Automatically scroll to the latest message during simulations.</span>
-                    </div>
-                    <button
-                        role="switch"
-                        aria-checked={autoScroll}
-                        aria-labelledby="label-autoscroll"
-                        on:click={() => autoScroll = !autoScroll}
-                        class="w-12 h-6 rounded-full border relative shadow-inner transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary {autoScroll ? 'bg-primary/20 border-primary/30' : 'bg-outline/20 border-outline/30'}"
-                    >
-                        <div class="absolute top-1 left-1 w-4 h-4 rounded-full transition-transform {autoScroll ? 'translate-x-6 bg-primary' : 'translate-x-0 bg-outline'}"></div>
-                    </button>
-                </div>
-
-                <div class="flex items-center justify-between p-3 bg-surface-alt/20 rounded-lg">
-                    <div id="label-compact">
-                        <span class="block font-medium">Compact View</span>
-                        <span class="text-xs text-on-surface/60">Use a more dense layout for agent cards and logs.</span>
-                    </div>
-                    <button
-                        role="switch"
-                        aria-checked={compactView}
-                        aria-labelledby="label-compact"
-                        on:click={() => compactView = !compactView}
-                        class="w-12 h-6 rounded-full border relative shadow-inner transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary {compactView ? 'bg-primary/20 border-primary/30' : 'bg-outline/20 border-outline/30'}"
-                    >
-                        <div class="absolute top-1 left-1 w-4 h-4 rounded-full transition-transform {compactView ? 'translate-x-6 bg-primary' : 'translate-x-0 bg-outline'}"></div>
-                    </button>
-                </div>
-            </div>
-        </section>
-
-        <!-- System Status -->
-        <section class="card">
-            <h2 class="text-xl font-semibold mb-6 flex items-center gap-2">
-                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-primary"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
-                System Information
-            </h2>
-            <div class="grid grid-cols-2 gap-4">
-                <div class="p-4 bg-surface-alt/10 border border-outline/10 rounded-lg">
-                    <span class="text-xs text-on-surface/60 block mb-1">Backend Version</span>
-                    <span class="font-mono text-primary">v0.1.0-alpha</span>
-                </div>
-                <div class="p-4 bg-surface-alt/10 border border-outline/10 rounded-lg">
-                    <span class="text-xs text-on-surface/60 block mb-1">Frontend Version</span>
-                    <span class="font-mono text-primary">v0.1.0-alpha</span>
-                </div>
-            </div>
-        </section>
-    </div>
+	<section class="card mt-6" aria-labelledby="server-title">
+		<div class="flex items-center justify-between gap-4">
+			<h2 id="server-title" class="text-base font-medium">Simulation server</h2>
+			<button type="button" class="btn btn-secondary" disabled={checking} on:click={check}>{checking ? 'Checking' : 'Check again'}</button>
+		</div>
+		{#if error}
+			<div class="mt-4"><ErrorNote message={error} /></div>
+		{:else}
+			<dl class="mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-8 gap-y-3 text-sm" aria-busy={checking}>
+				<dt class="text-muted">Address</dt>
+				<dd class="break-all">{API_BASE}</dd>
+				<dt class="text-muted">Version</dt>
+				<dd>{version || 'Checking'}</dd>
+				<dt class="text-muted">Language model</dt>
+				<dd>{model ? (PROVIDERS[model.provider] ?? model.provider) : 'Checking'}</dd>
+				<dt class="text-muted">Model answers</dt>
+				<dd class="break-words {model && model.status !== 'healthy' ? 'text-danger' : ''}">
+					{#if !model}Checking{:else if model.provider === 'stub'}No model is used{:else if model.status === 'healthy'}Yes{:else}No{model.error ? `: ${model.error}` : ''}{/if}
+				</dd>
+			</dl>
+		{/if}
+		<p class="mt-5 text-sm text-muted">
+			The model is chosen where the server starts, not here: set <code class="font-mono text-on-surface">LLM_BACKEND</code> and the matching
+			<code class="font-mono text-on-surface">OLLAMA_</code>, <code class="font-mono text-on-surface">VLLM_</code> or <code class="font-mono text-on-surface">OPENAI_</code> variables, then restart it.
+		</p>
+	</section>
 </div>

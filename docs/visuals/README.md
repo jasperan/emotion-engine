@@ -1,13 +1,15 @@
-# Social simulation lab
+# Dashboard captures
 
-## Capture notes
+`desktop.jpg` (1440 × 1080) and `mobile.jpg` (390 × 1080) show the run page of the web dashboard: the places of the scene with everybody on them, the step slider with hazard, stress and health, and what each person did in the step on show.
 
-Actual SvelteKit browser captures. The personality network is a conceptual illustration, not live simulation data. The scenario composer retains the existing generation flow.
+Both are unedited Chromium captures of the production build, showing one finished run of the built-in Rising Flood scenario: 12 steps, seed 7.
 
-Web captures use Chromium at 1440 × 1080 (desktop) and 390 × 1080 (mobile), with reduced motion enabled. Screenshots are real rendered interfaces, not image-generated UI mockups. Raster renderer examples retain their native dimensions.
+The run used the offline mode, `LLM_BACKEND=stub`. No language model was involved, so everybody gives the same canned reply and nobody changes place; the page says so under the title. The captures show the interface, not how people behave in a run with a model.
 
-## Verification — 2026-09-14
+To take them again, start the backend and the dashboard, start that run from the scenario page and capture it once it has finished:
 
-`cd frontend && npm run check` passed with 0 errors and 1 existing CSS warning; `npm run build` passed. Installed SvelteKit/Svelte version compatibility warnings remain. Offline browser checks exercise scenario suggestions, unavailable-service feedback, and responsive layouts. No inference or database integration was tested.
-
-Only the existing visual surfaces were changed. The screenshots are not evidence of end-to-end service availability, accessibility certification, or production performance.
+```bash
+LLM_BACKEND=stub DATABASE_BACKEND=auto SQLITE_DB_PATH=/tmp/captures.db \
+  python -m uvicorn emotionsim.main:app --port 8000
+cd frontend && npm run dev:frontend
+```

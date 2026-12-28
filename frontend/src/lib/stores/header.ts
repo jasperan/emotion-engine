@@ -1,21 +1,18 @@
 import { writable } from 'svelte/store';
-import type { ComponentType } from 'svelte';
 
 export interface HeaderState {
-    title: string;
-    description?: string;
-    breadcrumb?: { label: string; href: string }[];
-    actions?: { label: string; onclick: () => void; primary?: boolean }[];
+	title: string;
+	breadcrumb?: { label: string; href: string }[];
 }
 
-export const headerStore = writable<HeaderState>({
-    title: 'Emotion Engine'
-});
+const EMPTY: HeaderState = { title: '' };
+
+export const headerStore = writable<HeaderState>(EMPTY);
 
 export function setHeader(state: HeaderState) {
-    headerStore.set(state);
+	headerStore.set(state);
 }
 
 export function resetHeader() {
-    headerStore.set({ title: 'Emotion Engine' });
+	headerStore.set(EMPTY);
 }

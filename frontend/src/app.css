@@ -2,81 +2,55 @@
 @tailwind components;
 @tailwind utilities;
 
-/* === Design System Variables === */
-:root {
-	/* Touch targets - minimum 44x44px */
-	--touch-min: 44px;
-	--touch-preferred: 48px;
-
-	/* Focus states */
-	--focus-ring-width: 2px;
-	--focus-ring-offset: 2px;
-	--focus-ring-color: theme('colors.primary');
-
-	/* Animation durations */
-	--duration-fast: 150ms;
-	--duration-normal: 200ms;
-	--duration-slow: 300ms;
-
-	/* Z-index scale */
-	--z-dropdown: 10;
-	--z-sticky: 20;
-	--z-fixed: 30;
-	--z-modal-backdrop: 40;
-	--z-modal: 50;
-	--z-tooltip: 60;
-
-	/* Atmospheric grain overlay */
-	--grain-texture: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+/* Served from here, so the dashboard also looks right without a network. */
+@font-face {
+	font-family: 'DM Sans';
+	src: url('/fonts/dm-sans.woff2') format('woff2');
+	font-weight: 100 1000;
+	font-display: swap;
+}
+@font-face {
+	font-family: 'Fraunces';
+	src: url('/fonts/fraunces.woff2') format('woff2');
+	font-weight: 100 900;
+	font-display: swap;
+}
+@font-face {
+	font-family: 'JetBrains Mono';
+	src: url('/fonts/jetbrains-mono.woff2') format('woff2');
+	font-weight: 100 800;
+	font-display: swap;
 }
 
 @layer base {
 	html {
-		scroll-behavior: smooth;
+		color-scheme: dark;
 	}
 
 	body {
-		background-color: theme('colors.background');
-		color: theme('colors.on-background');
-		@apply font-sans antialiased leading-relaxed;
-		-webkit-font-smoothing: antialiased;
-		-moz-osx-font-smoothing: grayscale;
+		@apply bg-background text-on-background font-sans antialiased leading-normal;
 	}
 
-	body::before {
-		content: '';
-		position: fixed;
-		inset: 0;
-		background-image: var(--grain-texture);
-		pointer-events: none;
-		z-index: 70;
-		opacity: 0.25;
+	h1,
+	h2,
+	h3 {
+		text-wrap: balance;
 	}
 
-	/* Improve focus visibility for keyboard users */
 	:focus-visible {
-		outline: var(--focus-ring-width) solid var(--focus-ring-color);
-		outline-offset: var(--focus-ring-offset);
+		outline: 2px solid theme('colors.primary');
+		outline-offset: 2px;
 	}
 
-	/* Remove default focus for mouse users */
-	:focus:not(:focus-visible) {
-		outline: none;
-	}
-
-	/* Selection */
 	::selection {
-		background: rgba(143, 180, 224, 0.2);
-		color: #fff;
+		background: rgba(143, 180, 224, 0.3);
 	}
 
-	/* Scrollbar */
-	::-webkit-scrollbar { width: 6px; height: 6px; }
-	::-webkit-scrollbar-track { background: transparent; }
-	::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.08); border-radius: 3px; }
-	::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.14); }
+	* {
+		scrollbar-color: theme('colors.outline') transparent;
+		scrollbar-width: thin;
+	}
 
-	/* Respect reduced motion preferences */
 	@media (prefers-reduced-motion: reduce) {
 		*,
 		*::before,
@@ -84,136 +58,93 @@
 			animation-duration: 0.01ms !important;
 			animation-iteration-count: 1 !important;
 			transition-duration: 0.01ms !important;
-			scroll-behavior: auto !important;
 		}
-	}
-
-	/* Minimum touch target size */
-	button,
-	[role="button"],
-	a,
-	input[type="checkbox"],
-	input[type="radio"],
-	select {
-		min-height: var(--touch-min);
-		min-width: var(--touch-min);
 	}
 }
 
 @layer components {
 	.btn {
-		@apply inline-flex items-center justify-center rounded-lg px-4 py-2.5 font-medium cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed;
-		min-height: var(--touch-preferred);
-		transition: background-color var(--duration-fast) ease-out,
-		            border-color var(--duration-fast) ease-out,
-		            color var(--duration-fast) ease-out;
-	}
-
-	.btn:focus-visible {
-		outline: var(--focus-ring-width) solid var(--focus-ring-color);
-		outline-offset: var(--focus-ring-offset);
+		@apply inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg px-4 text-sm font-medium;
+		@apply transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50;
+		min-height: 40px;
 	}
 
 	.btn-primary {
-		@apply bg-flood-500 hover:bg-flood-400 text-white;
+		@apply bg-primary text-on-primary;
+	}
+	.btn-primary:hover:not(:disabled) {
+		background: #a9c6e9;
 	}
 
 	.btn-secondary {
-		@apply bg-storm-700 hover:bg-storm-600 text-white;
+		@apply border border-outline bg-surface-alt text-on-background;
+	}
+	.btn-secondary:hover:not(:disabled) {
+		@apply bg-outline;
 	}
 
 	.btn-danger {
-		@apply bg-red-600 hover:bg-red-500 text-white;
+		@apply border border-outline bg-transparent text-danger;
+	}
+	.btn-danger:hover:not(:disabled) {
+		@apply border-danger;
 	}
 
-	.btn-ghost {
-		@apply bg-transparent hover:bg-surface-alt text-on-surface hover:text-on-background;
+	.btn-icon {
+		@apply btn border border-transparent px-0 text-on-surface;
+		width: 40px;
+	}
+	.btn-icon:hover:not(:disabled) {
+		@apply bg-surface-alt text-on-background;
+	}
+
+	.link {
+		@apply text-primary underline decoration-outline underline-offset-4 transition-colors duration-150 hover:decoration-primary;
 	}
 
 	.card {
-		@apply bg-surface border border-outline/30 rounded-xl p-5;
-	}
-
-	.card-interactive {
-		@apply card cursor-pointer;
-		transition: border-color var(--duration-fast) ease-out,
-		            background-color var(--duration-fast) ease-out;
-	}
-
-	.card-interactive:hover {
-		@apply border-outline/50 bg-surface-alt/70;
+		@apply rounded-xl border border-outline/50 bg-surface p-5;
 	}
 
 	.input {
-		@apply w-full px-4 py-2.5 bg-surface border border-outline/50 rounded-lg text-white placeholder-storm-400;
-		min-height: var(--touch-min);
-		transition: border-color var(--duration-fast) ease-out;
+		@apply w-full rounded-lg border border-outline bg-background px-3 py-2 text-on-background placeholder:text-muted;
+		@apply transition-colors duration-150;
+		min-height: 40px;
 	}
-
-	.input:focus {
-		@apply border-flood-500;
-		outline: none;
+	.input:hover {
+		border-color: #555968;
 	}
-
 	.input:focus-visible {
-		outline: var(--focus-ring-width) solid var(--focus-ring-color);
-		outline-offset: var(--focus-ring-offset);
+		@apply border-primary;
+		outline-offset: 0;
+	}
+	.input[aria-invalid='true'] {
+		@apply border-danger;
 	}
 
 	.label {
-		@apply block text-sm font-medium text-storm-300 mb-2;
+		@apply mb-1 block text-sm font-medium text-on-background;
 	}
 
-	/* Status reads as a dot and a word, not a filled chip. */
-	.badge {
-		@apply inline-flex items-center gap-2 px-2 py-0.5 rounded text-xs;
-		border: 1px solid theme('colors.outline');
-		color: theme('colors.on-surface');
+	.hint {
+		@apply mt-1 text-sm text-muted;
 	}
 
-	.badge::before {
-		content: '';
-		width: 6px;
-		height: 6px;
-		border-radius: 50%;
-		background: currentColor;
-		opacity: 0.9;
-	}
-
-	.badge-success { color: theme('colors.green.400'); }
-	.badge-warning { color: theme('colors.yellow.400'); }
-	.badge-danger  { color: theme('colors.red.400'); }
-	.badge-info    { color: theme('colors.flood.400'); }
-
-	/* Skeleton loading animation */
 	.skeleton {
-		@apply bg-storm-700/40 rounded-lg;
-		animation: skeleton-pulse 1.8s ease-in-out infinite;
+		@apply rounded-lg bg-surface-alt;
 	}
 
-	@keyframes skeleton-pulse {
-		0%, 100% { opacity: 0.4; }
-		50% { opacity: 0.7; }
+	input[type='checkbox'] {
+		accent-color: theme('colors.primary');
 	}
 
-	.skeleton-text {
-		@apply skeleton h-4 w-full;
+	@media (pointer: coarse) {
+		.btn,
+		.input {
+			min-height: 44px;
+		}
+		.btn-icon {
+			width: 44px;
+		}
 	}
-
-	.skeleton-card {
-		@apply skeleton rounded-2xl p-6 h-40;
-	}
-}
-
-@layer utilities {
-	/* Fade in animation */
-	@keyframes fadeIn {
-		from { opacity: 0; transform: translateY(6px); }
-		to { opacity: 1; transform: translateY(0); }
-	}
-
-	.animate-fade-in {
-		animation: fadeIn 240ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
-	}
-
 }

@@ -1,265 +1,166 @@
 <script lang="ts">
-	import { page } from '$app/stores';
-	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
-	import { scenarios, runs, type Scenario, type Run } from '$lib/api';
-	import { setHeader, resetHeader } from '$lib/stores/header';
+	import { goto } from '$app/navigation';
+	import { page } from '$app/stores';
+	import { ApiError, runs, scenarios, type Run, type Scenario } from '$lib/api';
+	import { openingFrame } from '$lib/run-model';
+	import { count, label, num } from '$lib/format';
+	import { resetHeader, setHeader } from '$lib/stores/header';
+	import ErrorNote from '$lib/components/ErrorNote.svelte';
+	import PlaceMap from '$lib/components/PlaceMap.svelte';
+	import RunList from '$lib/components/RunList.svelte';
+
+	const id = $page.params.id ?? '';
 
 	let scenario: Scenario | null = null;
 	let runList: Run[] = [];
-	let loading = true;
-	let error: string | null = null;
-	let creating = false;
+	let loadError = '';
+	let actionError = '';
+	let busy = '';
+	let seedText = '';
+	let maxSteps: number | null = null;
 
-	$: scenarioId = $page.params.id as string;
+	$: frame = scenario && openingFrame(scenario);
+	$: places = scenario?.config.initial_state?.locations ?? {};
+	$: people = scenario?.agent_templates.filter((t) => t.role === 'human') ?? [];
+	$: others = scenario?.agent_templates.filter((t) => t.role !== 'human') ?? [];
+
+	async function load() {
+		loadError = '';
+		try {
+			[scenario, runList] = await Promise.all([scenarios.get(id), runs.list(id)]);
+			maxSteps = scenario.config.max_steps ?? 100;
+			setHeader({ breadcrumb: [{ label: 'Library', href: '/library' }], title: scenario.name });
+		} catch (e) {
+			loadError =
+				e instanceof ApiError && e.status === 404
+					? 'There is no scenario with this address. It may have been deleted.'
+					: (e as Error).message;
+		}
+	}
+
+	async function start() {
+		const seed = seedText.trim() ? Number(seedText) : undefined;
+		if (seed !== undefined && !Number.isSafeInteger(seed)) {
+			actionError = 'The seed has to be a whole number.';
+			return;
+		}
+		busy = 'Starting';
+		actionError = '';
+		try {
+			const run = await runs.create(id, seed, maxSteps ?? undefined);
+			await runs.control(run.id, 'start');
+			await goto(`/runs/${run.id}`);
+		} catch (e) {
+			actionError = (e as Error).message;
+		} finally {
+			busy = '';
+		}
+	}
+
+	async function remove() {
+		const what = runList.length ? `this scenario and its ${count(runList.length, 'run')}` : 'this scenario';
+		if (!confirm(`Delete ${what}?`)) return;
+		busy = 'Deleting';
+		actionError = '';
+		try {
+			await scenarios.delete(id);
+			await goto('/library');
+		} catch (e) {
+			actionError = (e as Error).message;
+		} finally {
+			busy = '';
+		}
+	}
 
 	onMount(() => {
-		async function loadScenario() {
-			try {
-				[scenario, runList] = await Promise.all([
-					scenarios.get(scenarioId),
-					runs.list(scenarioId)
-				]);
-
-				if (scenario) {
-					setHeader({
-						title: 'Scenario Detail',
-						breadcrumb: [
-							{ label: 'Library', href: '/library' }
-						],
-						actions: [
-							{ label: 'Start Run', primary: true, onclick: createRun }
-						]
-					});
-				}
-			} catch (e) {
-				error = e instanceof Error ? e.message : 'Failed to load scenario';
-			} finally {
-				loading = false;
-			}
-		}
-
-		loadScenario();
-		return () => resetHeader();
+		load();
+		return resetHeader;
 	});
-
-	async function createRun() {
-		creating = true;
-		try {
-			const run = await runs.create(scenarioId);
-			goto(`/runs/${run.id}`);
-		} catch (e) {
-			error = e instanceof Error ? e.message : 'Failed to create run';
-		} finally {
-			creating = false;
-		}
-	}
-
-	async function deleteScenario() {
-		if (!confirm('Are you sure you want to delete this scenario and all its runs?')) return;
-		
-		try {
-			await scenarios.delete(scenarioId);
-			goto('/');
-		} catch (e) {
-			error = e instanceof Error ? e.message : 'Failed to delete scenario';
-		}
-	}
-
-	function getStatusColor(status: string): string {
-		switch (status) {
-			case 'running': return 'badge-success';
-			case 'paused': return 'badge-warning';
-			case 'completed': return 'badge-info';
-			case 'failed':
-			case 'cancelled': return 'badge-danger';
-			default: return 'bg-storm-700 text-storm-300';
-		}
-	}
-
-	function formatDate(dateStr: string): string {
-		return new Date(dateStr).toLocaleDateString(undefined, {
-			month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'
-		});
-	}
 </script>
 
-<svelte:head>
-	<title>{scenario?.name || 'Scenario'} | EmotionSim</title>
-</svelte:head>
+<svelte:head><title>{scenario?.name ?? 'Scenario'} | EmotionSim</title></svelte:head>
 
-{#if loading}
-	<div class="space-y-8 max-w-7xl mx-auto">
-		<div class="border-b border-outline/20 pb-6 space-y-3">
-			<div class="skeleton h-8 w-1/2"></div>
-			<div class="skeleton h-5 w-3/4"></div>
-		</div>
-		<div class="grid lg:grid-cols-4 gap-8">
-			<div class="skeleton h-48 rounded-xl"></div>
-			<div class="lg:col-span-3 space-y-4">
-				<div class="skeleton h-6 w-40"></div>
-				<div class="grid sm:grid-cols-2 gap-4">
-					{#each Array(4) as _}
-						<div class="skeleton h-24 rounded-xl"></div>
-					{/each}
-				</div>
-			</div>
-		</div>
+{#if loadError}
+	<ErrorNote message={loadError} onRetry={load}>
+		<a href="/library" class="btn btn-secondary">Open the library</a>
+	</ErrorNote>
+{:else if !scenario || !frame}
+	<div role="status" class="space-y-6">
+		<span class="sr-only">Loading the scenario</span>
+		<div class="skeleton h-24"></div>
+		<div class="skeleton h-[420px]"></div>
 	</div>
-{:else if error}
-	<div class="card border-red-500/30 bg-red-900/10">
-		<p class="text-red-400">{error}</p>
-		<a href="/" class="text-flood-400 hover:text-flood-300 mt-2 inline-block">← Back to Dashboard</a>
-	</div>
-{:else if scenario}
-<div class="space-y-8 max-w-7xl mx-auto">
-	<!-- Header Area -->
-	<div class="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-outline/20 pb-6">
-		<div>
-			<h1 class="font-display text-4xl font-medium tracking-tight text-on-background">{scenario.name}</h1>
-			{#if scenario.description}
-				<p class="text-on-surface mt-2 max-w-3xl text-lg leading-relaxed">{scenario.description}</p>
-			{/if}
+{:else}
+	<header class="flex flex-wrap items-start justify-between gap-x-8 gap-y-5">
+		<div class="min-w-0 max-w-[70ch] flex-1 basis-80">
+			<h1 class="break-words font-display text-[28px] font-medium leading-tight">{scenario.name}</h1>
+			{#if scenario.description}<p class="mt-3 whitespace-pre-line break-words text-on-surface">{scenario.description}</p>{/if}
 		</div>
-		<div class="flex gap-3">
-			<button class="btn btn-secondary text-sm" on:click={() => { /* Edit logic */ }}>Edit</button>
-			<button class="btn bg-red-500/10 text-red-400 hover:bg-red-500 hover:text-white border border-red-500/20 text-sm" on:click={deleteScenario}>Delete</button>
+		<div class="flex flex-wrap gap-2">
+			<a href="/scenarios/{id}/edit" class="btn btn-secondary">Edit</a>
+			<button type="button" class="btn btn-danger" disabled={!!busy} on:click={remove}>Delete</button>
 		</div>
-	</div>
+	</header>
 
-	<!-- Main Content Grid -->
-	<div class="grid lg:grid-cols-4 gap-8">
-		<!-- Sidebar Grid: Configuration -->
-		<div class="lg:col-span-1 space-y-6">
-			<div class="card p-4 bg-surface-alt/30 border-outline/10">
-				<h2 class="text-sm text-on-surface mb-4">Configuration</h2>
-				<div class="space-y-3">
-					<div class="flex flex-col">
-						<span class="text-xs text-on-surface/60">Max Steps</span>
-						<span class="text-sm font-mono text-primary">{scenario.config.max_steps || 100}</span>
-					</div>
-					<div class="flex flex-col">
-						<span class="text-xs text-on-surface/60">Tick Delay</span>
-						<span class="text-sm font-mono text-primary">{scenario.config.tick_delay || 0.5}s</span>
-					</div>
-					<div class="flex flex-col">
-						<span class="text-xs text-on-surface/60">Created</span>
-						<span class="text-sm text-on-surface/80">{formatDate(scenario.created_at)}</span>
-					</div>
-				</div>
-			</div>
+	<form class="mt-6 flex flex-wrap items-center gap-x-4 gap-y-3" on:submit|preventDefault={start}>
+		<button type="submit" class="btn btn-primary" disabled={!!busy || !people.length}>{busy || 'Start a run'}</button>
+		<div class="flex items-center gap-2 text-sm">
+			<label for="steps" class="text-on-surface">Steps</label>
+			<input id="steps" type="number" min="1" max="10000" required class="input w-24" bind:value={maxSteps} />
 		</div>
-
-		<!-- Main Grid Area -->
-		<div class="lg:col-span-3 space-y-8">
-			<!-- Agent Templates -->
-			<section>
-				<h2 class="text-xl font-medium mb-4 flex items-center gap-2">
-					Agent Templates
-					<span class="text-sm font-normal text-on-surface/50 font-mono">({scenario.agent_templates?.length || 0})</span>
-				</h2>
-				
-				{#if scenario.agent_templates?.length > 0}
-					<div class="grid sm:grid-cols-2 gap-4">
-						{#each scenario.agent_templates as agent}
-							<div class="group relative p-4 bg-surface border border-outline/30 rounded-xl hover:border-primary/50 transition-colors duration-150">
-								<div class="flex items-start justify-between mb-2">
-									<h3 class="font-medium text-on-background group-hover:text-primary transition-colors">{agent.name}</h3>
-								</div>
-								
-								{#if agent.persona}
-									<p class="text-sm text-on-surface leading-snug mb-3">
-										{agent.persona.age} year old {agent.persona.occupation}
-									</p>
-									<div class="flex items-center gap-2 flex-wrap">
-										<span class="text-xs font-mono px-2 py-0.5 rounded bg-surface-alt border border-outline/30 text-on-surface/70">
-											{agent.model_id.split('/').pop()}
-										</span>
-									</div>
-								{/if}
-							</div>
-						{/each}
-					</div>
-				{:else}
-					<div class="p-8 text-center border-2 border-dashed border-outline/20 rounded-2xl">
-						<p class="text-on-surface/50">No agents configured for this scenario.</p>
-					</div>
-				{/if}
-			</section>
-
-			<!-- Runs -->
-			<section>
-				<h2 class="text-xl font-medium mb-4">Past Simulation Runs</h2>
-				
-				{#if runList.length === 0}
-					<div class="p-12 text-center bg-surface-alt/10 border border-outline/10 rounded-2xl">
-						<p class="text-on-surface/50 mb-4 font-body">No simulations have been run yet.</p>
-						<button class="btn btn-primary" on:click={createRun} disabled={creating}>
-							Start Your First Run
-						</button>
-					</div>
-				{:else}
-					<div class="overflow-hidden border border-outline/20 rounded-xl">
-						<table class="w-full text-left">
-							<thead class="bg-surface-alt/50 border-b border-outline/20">
-								<tr>
-									<th class="px-6 py-3 text-xs font-medium text-on-surface/60">Run ID</th>
-									<th class="px-6 py-3 text-xs font-medium text-on-surface/60">Status</th>
-									<th class="px-6 py-3 text-xs font-medium text-on-surface/60">Progress</th>
-									<th class="px-6 py-3 text-xs font-medium text-on-surface/60">Started</th>
-									<th class="px-6 py-4"></th>
-								</tr>
-							</thead>
-							<tbody class="divide-y divide-outline/10 bg-surface/30">
-								{#each runList as run}
-									<tr class="hover:bg-primary/5 transition-colors group">
-										<td class="px-6 py-4">
-											<span class="font-mono text-sm text-on-surface/80">#{run.id.slice(0, 8)}</span>
-										</td>
-										<td class="px-6 py-4 text-sm">
-											<span class="badge {getStatusColor(run.status)}">
-												{run.status}
-											</span>
-										</td>
-										<td class="px-6 py-4">
-											<div class="flex items-center gap-3">
-												<div
-													class="w-24 h-1.5 bg-outline/20 rounded-full overflow-hidden"
-													role="progressbar"
-													aria-label="Simulation progress"
-													aria-valuenow={Math.round((run.current_step / run.max_steps) * 100)}
-													aria-valuemin="0"
-													aria-valuemax="100"
-												>
-													<div
-														class="h-full bg-primary transition-colors duration-150"
-														style="width: {(run.current_step / run.max_steps) * 100}%"
-													></div>
-												</div>
-												<span class="text-xs font-mono text-on-surface/60" aria-hidden="true">
-													{run.current_step}/{run.max_steps}
-												</span>
-											</div>
-										</td>
-										<td class="px-6 py-4 text-sm text-on-surface/60">{formatDate(run.created_at)}</td>
-										<td class="px-6 py-4 text-right">
-											<a
-												href="/runs/{run.id}"
-												class="text-primary hover:text-accent-blue font-medium transition-colors"
-												aria-label="View results for run {run.id}"
-											>
-												View Results
-											</a>
-										</td>
-									</tr>
-								{/each}
-							</tbody>
-						</table>
-					</div>
-				{/if}
-			</section>
+		<div class="flex items-center gap-2 text-sm">
+			<label for="seed" class="text-on-surface">Seed</label>
+			<input id="seed" class="input w-28" inputmode="numeric" placeholder="Random" bind:value={seedText} aria-describedby="seed-hint" />
 		</div>
-	</div>
-</div>
+		<p id="seed-hint" class="flex-1 basis-60 text-sm text-muted">Use the same seed for two runs to repeat the same chance events.</p>
+	</form>
+	{#if !people.length}<p class="mt-3 text-sm text-hazard">Add at least one person before starting a run.</p>{/if}
+	{#if actionError}<div class="mt-4"><ErrorNote message={actionError} /></div>{/if}
+
+	<section class="card mt-6" aria-labelledby="map-title">
+		<div class="mb-5 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
+			<h2 id="map-title" class="text-base font-medium">How it starts</h2>
+			<p class="text-sm tabular-nums text-on-surface">
+				{frame.hazard !== null ? `Hazard ${num(frame.hazard)} of 10` : ''}
+			</p>
+		</div>
+		{#if Object.keys(places).length}
+			<PlaceMap {places} people={frame.people} danger={frame.danger} />
+		{:else}
+			<p class="text-sm text-on-surface">No places defined yet. <a class="link" href="/scenarios/{id}/edit">Add some</a>, so people have somewhere to go.</p>
+		{/if}
+	</section>
+
+	<section class="mt-10" aria-labelledby="runs-title">
+		<h2 id="runs-title" class="mb-4 text-base font-medium">Runs</h2>
+		{#if runList.length}
+			<RunList runs={runList} />
+		{:else}
+			<p class="text-sm text-on-surface">No runs yet. Start one above, then edit one thing and run it again to compare.</p>
+		{/if}
+	</section>
+
+	<section class="mt-10" aria-labelledby="people-title">
+		<h2 id="people-title" class="mb-4 text-base font-medium">{count(people.length, 'person', 'people')}</h2>
+		{#if people.length}
+			<ul class="grid gap-x-8 md:grid-cols-2">
+				{#each people as template, i}
+					{@const persona = template.persona}
+					<li class="border-t border-outline/50 py-4 text-sm">
+						<h3 class="break-words font-medium">{frame.people[i].name}</h3>
+						{#if persona}
+							<p class="mt-1 break-words text-on-surface">{persona.occupation}, {persona.age}{persona.location ? `. Starts at ${label(persona.location).toLowerCase()}` : ''}</p>
+							{#if persona.backstory}<p class="mt-2 line-clamp-3 break-words text-muted">{persona.backstory}</p>{/if}
+						{/if}
+					</li>
+				{/each}
+			</ul>
+		{:else}
+			<p class="text-sm text-on-surface">Nobody is in this scene yet.</p>
+		{/if}
+		{#if others.length}
+			<p class="border-t border-outline/50 pt-4 text-sm text-on-surface">Also taking part: {others.map((t) => `${t.name} (${t.role})`).join(', ')}</p>
+		{/if}
+	</section>
 {/if}
-

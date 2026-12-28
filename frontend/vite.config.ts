@@ -11,7 +11,9 @@ export default defineConfig({
 		proxy: {
 			'/api': {
 				target: apiProxy,
-				changeOrigin: true
+				changeOrigin: true,
+				// Runs are followed over a WebSocket under /api/ws.
+				ws: true
 			}
 		}
 	}

@@ -4,7 +4,7 @@ import type { ScenarioInput } from '../src/lib/api.ts';
 import { describeFailure } from '../src/lib/api-errors.ts';
 import { layoutPlaces, linksOf } from '../src/lib/place-layout.ts';
 import { modelCalls, suggestedSteps } from '../src/lib/run-options.ts';
-import { problems, toDraft, toScenario } from '../src/lib/scenario-draft.ts';
+import { emptyDraft, problems, toDraft, toScenario } from '../src/lib/scenario-draft.ts';
 
 const scenario = (): ScenarioInput =>
 	({
@@ -40,6 +40,48 @@ test('renaming a place follows through to links and people and keeps its data', 
 	assert.deepEqual(saved.config.initial_state?.locations?.school_gym, { description: 'Dry', nearby: ['roof'], capacity: 50 });
 	assert.deepEqual(saved.config.initial_state?.locations?.roof.nearby, ['school_gym']);
 	assert.equal(saved.agent_templates[1].persona?.location, 'school_gym');
+});
+
+test('the kind of disaster is stored where the engine reads it', () => {
+	const draft = toDraft(scenario());
+	assert.equal(draft.kind, 'flood');
+	draft.kind = ' gas leak ';
+	const saved = toScenario(draft);
+	assert.equal(saved.agent_templates[0].environment_type, 'gas leak');
+	assert.ok(!('environment_type' in saved.agent_templates[1]));
+	assert.equal(toDraft(saved).kind, 'gas leak');
+});
+
+test('a scenario from scratch has an environment, and its kind can be left out or taken back', () => {
+	const draft = emptyDraft();
+	draft.name = 'Lift';
+	assert.deepEqual(problems(draft), []);
+	assert.equal(toScenario(draft).agent_templates[0].environment_type, undefined);
+	draft.kind = 'smoke in a lift';
+	assert.equal(toScenario(draft).agent_templates[0].environment_type, 'smoke in a lift');
+	const again = toDraft(toScenario(draft));
+	again.kind = '';
+	assert.equal(toScenario(again).agent_templates[0].environment_type, null);
+});
+
+test('a second environment keeps its own kind', () => {
+	const two = scenario();
+	two.agent_templates.push({ ...two.agent_templates[0], name: 'Fire', environment_type: 'fire' });
+	const draft = toDraft(two);
+	draft.kind = 'tsunami';
+	assert.deepEqual(toScenario(draft).agent_templates.map((t) => t.environment_type), ['tsunami', undefined, 'fire']);
+});
+
+test('a place can start in danger, and only a changed mark is written', () => {
+	const draft = toDraft(scenario());
+	draft.places[0].danger = true;
+	const marked = toScenario(draft);
+	assert.equal(marked.config.initial_state?.locations?.old_hall.hazard_affected, true);
+	assert.ok(!('hazard_affected' in (marked.config.initial_state?.locations?.roof ?? {})));
+	const again = toDraft(marked);
+	assert.deepEqual(again.places.map((p) => p.danger), [true, false]);
+	again.places[0].danger = false;
+	assert.equal(toScenario(again).config.initial_state?.locations?.old_hall.hazard_affected, false);
 });
 
 test('a draft that cannot run says why', () => {

@@ -1,6 +1,11 @@
+<script lang="ts" context="module">
+	/** Columns of a map of how a scene starts: few enough to fit beside the form, so that it looks the same on every page. */
+	export const START_COLUMNS = 3;
+</script>
+
 <script lang="ts">
 	import type { Place } from '$lib/api';
-	import type { Move, Person } from '$lib/run-model';
+	import { HIGH_STRESS, LOW_HEALTH, type Move, type Person } from '$lib/run-model';
 	import { label, num } from '$lib/format';
 	import { layoutPlaces, linksOf } from '$lib/place-layout';
 
@@ -20,11 +25,14 @@
 	const CHIP_GAP = 4;
 	const TITLE_LINE = 18;
 
+	/** The most columns to use, however wide the map is. */
+	export let columns = 5;
+
 	let width = 0;
 
 	$: gapX = width >= 620 ? 36 : 24;
 	$: gapY = width >= 620 ? 44 : 36;
-	$: maxCols = width >= 1000 ? 5 : width >= 640 ? 4 : width >= 440 ? 3 : 2;
+	$: maxCols = Math.min(columns, width >= 1000 ? 5 : width >= 640 ? 4 : width >= 440 ? 3 : 2);
 	$: grid = layoutPlaces(places, maxCols);
 	$: links = linksOf(places);
 	$: colWidth = Math.floor(Math.min(260, (width - gapX * (grid.cols - 1)) / grid.cols));
@@ -34,6 +42,7 @@
 	$: heights = rowHeights(history.length ? history : [people], colWidth, grid.rows);
 	$: tops = heights.map((_, row) => heights.slice(0, row).reduce((sum, h) => sum + h + gapY, 0));
 	$: height = heights.reduce((sum, h) => sum + h, 0) + gapY * Math.max(0, grid.rows - 1);
+	$: troubled = people.some((p) => p.inTrouble);
 	$: movedIds = new Set(moves.map((m) => m.personId));
 	$: lost = people.filter((p) => !p.place || !(p.place in places));
 	$: arrows = moveArrows(moves, boxes);
@@ -194,7 +203,7 @@
 											on:click={() => onSelect?.(person.id)}
 										>
 											<span class="truncate">{person.short}</span>
-											{#if person.inTrouble}<span aria-hidden="true" class="font-semibold">!</span>{/if}
+											{#if person.inTrouble}<span aria-hidden="true" class="font-semibold">!</span>{#if !onSelect}<span class="sr-only">, in trouble</span>{/if}{/if}
 										</svelte:element>
 									</li>
 								{/each}
@@ -207,9 +216,10 @@
 				{/each}
 			</ul>
 		</div>
-		{#if danger.length || onSelect || links.some((l) => l.oneWay)}
+		{#if danger.length || troubled || onSelect || links.some((l) => l.oneWay)}
 			<ul class="mt-4 flex flex-wrap gap-x-6 gap-y-1 text-sm text-muted" aria-hidden="true">
 				{#if danger.length || onSelect}<li class="flex items-center gap-2"><span class="h-3 w-4 rounded-sm border border-hazard"></span>Reached by the hazard</li>{/if}
+				{#if troubled}<li class="flex items-center gap-2"><span class="shrink-0 rounded border border-danger px-1 text-xs font-medium text-danger">Name !</span>In trouble: health {LOW_HEALTH} or below, or stress {HIGH_STRESS} or above</li>{/if}
 				{#if onSelect}<li class="flex items-center gap-2"><svg width="20" height="8"><path d="M0 4h14" class="stroke-primary" stroke-width="2.5" /><path d="M12 0l8 4-8 4z" class="fill-primary" /></svg>Walked there in this step</li>{/if}
 				{#if links.some((l) => l.oneWay)}<li class="flex items-center gap-2"><svg width="20" height="10" fill="none" class="stroke-muted" stroke-width="1.5"><path d="M0 5h20M7 1l5 4-5 4" /></svg>One way only</li>{/if}
 			</ul>

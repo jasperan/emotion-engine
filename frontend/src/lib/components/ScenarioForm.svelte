@@ -3,10 +3,10 @@
 	import type { ScenarioInput } from '$lib/api';
 	import { openingFrame } from '$lib/run-model';
 	import { USUAL_STEPS } from '$lib/run-options';
-	import { newPersona, newUid, problems, toScenario, type Draft, type PersonDraft } from '$lib/scenario-draft';
+	import { hasEnvironment, newPersona, newUid, problems, toScenario, type Draft, type PersonDraft } from '$lib/scenario-draft';
 	import ErrorNote from './ErrorNote.svelte';
 	import PersonDialog from './PersonDialog.svelte';
-	import PlaceMap from './PlaceMap.svelte';
+	import PlaceMap, { START_COLUMNS } from './PlaceMap.svelte';
 
 	export let draft: Draft;
 	/** Each button saves the scenario its own way; the first one is the main action. */
@@ -52,7 +52,7 @@
 	}
 
 	function addPlace() {
-		draft.places = [...draft.places, { uid: newUid(), name: '', description: '', nearby: [], key: '', original: {} }];
+		draft.places = [...draft.places, { uid: newUid(), name: '', description: '', nearby: [], danger: false, key: '', original: {} }];
 	}
 
 	function removePlace(uid: number) {
@@ -110,6 +110,15 @@
 				<label class="label" for="description">What is going on</label>
 				<textarea id="description" class="input" rows="5" bind:value={draft.description}></textarea>
 			</div>
+			<div>
+				<label class="label" for="kind">Kind of disaster</label>
+				<input id="kind" class="input" bind:value={draft.kind} maxlength="100" autocomplete="off" disabled={!hasEnvironment(draft)} aria-describedby="kind-hint" />
+				<p id="kind-hint" class="hint">
+					{hasEnvironment(draft)
+						? 'For example flood, bushfire or gas leak. The model that plays the environment is told this and the text above.'
+						: 'Only the environment uses this, and nobody plays it yet.'}
+				</p>
+			</div>
 			<div class="grid gap-4 sm:grid-cols-2">
 				<div>
 					<label class="label" for="hazard">Hazard at the start: {draft.hazard} of 10</label>
@@ -129,6 +138,7 @@
 				<button type="button" class="btn btn-secondary" on:click={addPlace}>Add a place</button>
 			</div>
 			{#if draft.places.length}
+				<p class="hint">Whoever is in a place in danger loses health every step. Once in danger, a place stays in danger.</p>
 				<ul>
 					{#each draft.places as place (place.uid)}
 						<li class="mt-4 border-t border-outline/50 pt-4">
@@ -141,6 +151,10 @@
 							</div>
 							<label class="label mt-3" for="about-{place.uid}">Description</label>
 							<textarea id="about-{place.uid}" class="input" rows="2" bind:value={place.description}></textarea>
+							<label class="mt-2 flex min-h-[36px] w-fit items-center gap-2 text-sm font-medium">
+								<input type="checkbox" class="h-4 w-4" bind:checked={place.danger} />
+								In danger at the start
+							</label>
 							{#if draft.places.length > 1}
 								<fieldset class="mt-3">
 									<legend class="text-sm font-medium">People can walk to</legend>
@@ -167,7 +181,7 @@
 		<section class="card" aria-labelledby="preview-title">
 			<h2 id="preview-title" class="mb-5 text-base font-medium">How it starts</h2>
 			{#if draft.places.length}
-				<PlaceMap places={preview.config.initial_state?.locations ?? {}} people={opening.people} danger={opening.danger} />
+				<PlaceMap places={preview.config.initial_state?.locations ?? {}} people={opening.people} danger={opening.danger} columns={START_COLUMNS} />
 			{:else}
 				<p class="text-sm text-on-surface">The map appears here once there is a place on it.</p>
 			{/if}
@@ -197,10 +211,11 @@
 						</li>
 					{/each}
 				</ul>
-				{#if !draft.people.some((p) => p.template.role === 'environment')}
+				{#if !hasEnvironment(draft)}
 					<p class="hint">Nobody plays the environment, so the hazard will stay as it starts. Add somebody with that part to change it.</p>
 				{/if}
-			{:else}
+			{/if}
+			{#if !draft.people.some((p) => p.template.role === 'human')}
 				<p class="mt-3 text-sm text-on-surface">A run needs at least one person.</p>
 			{/if}
 		</section>

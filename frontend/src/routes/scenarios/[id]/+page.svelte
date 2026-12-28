@@ -8,7 +8,7 @@
 	import { modelCalls, suggestedSteps } from '$lib/run-options';
 	import { resetHeader, setHeader } from '$lib/stores/header';
 	import ErrorNote from '$lib/components/ErrorNote.svelte';
-	import PlaceMap from '$lib/components/PlaceMap.svelte';
+	import PlaceMap, { START_COLUMNS } from '$lib/components/PlaceMap.svelte';
 	import RunList from '$lib/components/RunList.svelte';
 
 	const id = $page.params.id ?? '';
@@ -144,7 +144,7 @@
 			</p>
 		</div>
 		{#if Object.keys(places).length}
-			<PlaceMap {places} people={frame.people} danger={frame.danger} />
+			<PlaceMap {places} people={frame.people} danger={frame.danger} columns={START_COLUMNS} />
 		{:else}
 			<p class="text-sm text-on-surface">No places defined yet. <a class="link" href="/scenarios/{id}/edit">Add some</a>, so people have somewhere to go.</p>
 		{/if}
@@ -155,8 +155,9 @@
 		{#if runList.length}
 			<RunList runs={runList} />
 		{:else}
-			<p class="text-sm text-on-surface">No runs yet. Start one above, then edit one thing and run it again to compare.</p>
+			<p class="text-sm text-on-surface">No runs yet. Start one above.</p>
 		{/if}
+		<p class="hint max-w-[70ch]">Each run here gets a disaster of its own. For a fair comparison of two, use <code class="font-mono">emotionsim whatif</code> in a terminal.</p>
 	</section>
 
 	<section class="mt-10" aria-labelledby="people-title">

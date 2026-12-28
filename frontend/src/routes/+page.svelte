@@ -7,7 +7,7 @@
 	import { resetHeader, setHeader } from '$lib/stores/header';
 	import ErrorNote from '$lib/components/ErrorNote.svelte';
 	import GenerateNote from '$lib/components/GenerateNote.svelte';
-	import PlaceMap from '$lib/components/PlaceMap.svelte';
+	import PlaceMap, { START_COLUMNS } from '$lib/components/PlaceMap.svelte';
 	import RunList from '$lib/components/RunList.svelte';
 
 	const PEOPLE = 5;
@@ -72,7 +72,7 @@
 	<div class="min-w-0 xl:pt-6">
 		<h1 class="font-display text-[34px] font-medium leading-[1.12] tracking-[-0.01em] md:text-[44px]">Put people in a disaster. Watch who does what</h1>
 		<p class="mt-4 max-w-[52ch] text-on-surface">
-			A language model plays every person, each with their own character. Follow them step by step, then change one thing and run it again.
+			A language model plays every person, each with their own character. Follow them step by step.
 		</p>
 
 		<form class="mt-8" on:submit|preventDefault={generate}>
@@ -119,7 +119,7 @@
 					</div>
 					<a href="/scenarios/{featured.id}" class="btn btn-secondary">Open this scene</a>
 				</div>
-				<PlaceMap places={featured.config.initial_state?.locations ?? {}} people={opening.people} danger={opening.danger} />
+				<PlaceMap places={featured.config.initial_state?.locations ?? {}} people={opening.people} danger={opening.danger} columns={START_COLUMNS} />
 			</div>
 			<p class="mt-3 text-sm text-on-surface"><a href="/library" class="link">See all {count(list.length, 'scenario')}</a></p>
 		{:else}

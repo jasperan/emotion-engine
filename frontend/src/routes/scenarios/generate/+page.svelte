@@ -7,7 +7,7 @@
 	import { resetHeader, setHeader } from '$lib/stores/header';
 	import ErrorNote from '$lib/components/ErrorNote.svelte';
 	import GenerateNote from '$lib/components/GenerateNote.svelte';
-	import PlaceMap from '$lib/components/PlaceMap.svelte';
+	import PlaceMap, { START_COLUMNS } from '$lib/components/PlaceMap.svelte';
 
 	const ROLES = ['doctor', 'nurse', 'firefighter', 'police', 'teacher', 'child', 'elderly', 'leader', 'student', 'engineer', 'soldier', 'journalist', 'parent', 'scientist'];
 	const EXAMPLES = [
@@ -79,7 +79,7 @@
 		<section class="card">
 			<h2 bind:this={resultTitle} tabindex="-1" class="break-words font-display text-xl font-medium outline-none">{result.scenario.name}</h2>
 			<p class="mb-5 mt-2 break-words text-on-surface">{result.scenario.description}</p>
-			{#if Object.keys(places).length}<PlaceMap {places} people={frame.people} danger={frame.danger} />{/if}
+			{#if Object.keys(places).length}<PlaceMap {places} people={frame.people} danger={frame.danger} columns={START_COLUMNS} />{/if}
 			<h3 class="mb-2 mt-6 text-base font-medium">{count(people.length, 'person', 'people')}</h3>
 			<ul>
 				{#each people as person}

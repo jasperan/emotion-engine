@@ -55,7 +55,7 @@
 <svelte:head><title>Edit {originalName || 'scenario'} | EmotionSim</title></svelte:head>
 
 <h1 class="font-display text-[28px] font-medium leading-tight">Edit scenario</h1>
-<p class="mb-6 mt-2 max-w-[70ch] text-on-surface">Save a copy to keep this version and its runs for comparison. Runs that have already finished keep what they recorded either way.</p>
+<p class="mb-6 mt-2 max-w-[70ch] text-on-surface">Save a copy to keep this version as it is. Runs that have already finished keep what they recorded either way.</p>
 
 {#if loadError}
 	<ErrorNote message={loadError} onRetry={load}>

@@ -12,8 +12,8 @@
 		type EngineStatus,
 		type Message,
 		type Run,
-		type RunStep,
-		type Scenario
+		type RunScenario,
+		type RunStep
 	} from '$lib/api';
 	import { buildFrames, HIGH_STRESS, LOW_HEALTH, openingFrame, outOfDanger, type Frame } from '$lib/run-model';
 	import { count, label, list, num, parseDate } from '$lib/format';
@@ -35,11 +35,13 @@
 
 	let run: Run | null = null;
 	let engine: EngineStatus | null = null;
-	let scenario: Scenario | null = null;
+	let scenario: RunScenario | null = null;
+	/** The scene as it began is lost: nothing was stored with the run and the scenario was edited since. */
+	let editedSince = false;
 	let agents: Agent[] = [];
 	let steps: RunStep[] = [];
 	let messages: Message[] = [];
-	let cannedReplies = false;
+	let serverIsStub = false;
 
 	let loadError = '';
 	let syncError = '';
@@ -66,7 +68,7 @@
 	$: status = readStatus(run, engine, pauseAsked);
 	$: live = status === 'running' || status === 'pausing' || status === 'paused';
 	$: ended = status === 'completed' || status === 'cancelled' || status === 'failed';
-	$: opening = readOpening(run, scenario);
+	$: opening = scenario && !editedSince ? openingFrame(scenario) : null;
 	$: frames = buildFrames(steps, messages, opening);
 	$: if (following && frames.length) index = frames.length - 1;
 	$: frame = frames[Math.min(index, frames.length - 1)] as Frame | undefined;
@@ -74,6 +76,7 @@
 	$: history = frames.map((f) => f.people);
 	$: person = frame?.people.find((p) => p.id === selected);
 	$: trouble = frame?.people.filter((p) => p.inTrouble) ?? [];
+	$: cannedReplies = run?.llm_backend ? run.llm_backend === 'stub' : serverIsStub;
 	$: maxSteps = engine?.max_steps ?? run?.max_steps ?? 0;
 	$: lastStep = steps.length ? steps[steps.length - 1].step_index : 0;
 	$: progress = `${lastStep}${maxSteps >= lastStep ? ` of ${maxSteps}` : ''}`;
@@ -92,13 +95,6 @@
 		if (r.status !== 'running') return r.status;
 		if (e?.status === 'paused') return 'paused';
 		return asked ? 'pausing' : 'running';
-	}
-
-	/** Step 0, unless the scenario was edited after this run began and no longer shows how it began. */
-	function readOpening(r: Run | null, s: Scenario | null): Frame | null {
-		if (!r || !s) return null;
-		if (r.started_at && parseDate(s.updated_at) > parseDate(r.started_at)) return null;
-		return openingFrame(s);
 	}
 
 	let syncing = false;
@@ -147,7 +143,12 @@
 		try {
 			await sync();
 			if (!run) return;
-			scenario = await scenarios.get(run.scenario_id);
+			const scene = await runs.scenario(runId);
+			if (!scene.as_run && run.started_at) {
+				const now = await scenarios.get(run.scenario_id);
+				editedSince = parseDate(now.updated_at) > parseDate(run.started_at);
+			}
+			scenario = scene;
 		} catch (e) {
 			loadError =
 				e instanceof ApiError && e.status === 404
@@ -171,7 +172,7 @@
 			connected = value;
 		});
 		// Only decides whether to show a note, so a failure here changes nothing.
-		server.model().then((m) => (cannedReplies = m.provider === 'stub')).catch(() => {});
+		server.model().then((m) => (serverIsStub = m.provider === 'stub')).catch(() => {});
 	}
 
 	function onEvent({ event, data, timestamp }: FeedEvent) {
@@ -242,7 +243,12 @@
 		busy = 'Creating the run';
 		actionError = '';
 		try {
-			const next = await runs.create(run.scenario_id, run.seed ?? undefined, run.max_steps);
+			const next = await runs.create({
+				scenario_id: run.scenario_id,
+				seed: run.seed ?? undefined,
+				max_steps: run.max_steps,
+				grounded: run.grounded
+			});
 			await runs.control(next.id, 'start');
 			await goto(`/runs/${next.id}`);
 		} catch (e) {
@@ -338,10 +344,20 @@
 			<h1 class="break-words font-display text-[28px] font-medium leading-tight">{scenario.name}</h1>
 			<p class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-on-surface">
 				<RunStatus {status} />
-				<span class="tabular-nums">{lastStep ? `Step ${progress}` : `Up to ${count(maxSteps, 'step')}`}</span>
+				{#if lastStep || maxSteps > 0}
+					<span class="tabular-nums">{lastStep ? `Step ${progress}` : `Up to ${count(maxSteps, 'step')}`}</span>
+				{/if}
 				{#if run.seed !== null}<span class="tabular-nums">Seed {run.seed}</span>{/if}
+				{#if run.grounded !== undefined}<span>{run.grounded ? 'Grounded mode' : 'Older mode'}</span>{/if}
 				{#if live && !connected}<span class="text-hazard">Live line down, checking every few seconds</span>{/if}
 			</p>
+			{#if run.grounded !== undefined}
+				<p class="mt-2 text-sm text-muted">
+					{run.grounded
+						? 'People know only what they can see or hear, and can physically help each other.'
+						: 'Everybody is told everything, wherever they are, and nobody can physically help.'}
+				</p>
+			{/if}
 		</div>
 		<div class="flex flex-wrap items-center gap-2">
 			{#if busy}<span role="status" class="mr-2 text-sm text-on-surface">{busy}</span>{/if}
@@ -368,7 +384,7 @@
 		{#if syncError}<ErrorNote message="{syncError} What you see below is the last known state." onRetry={refresh} />{/if}
 	</div>
 	{#if cannedReplies}
-		<p class="mt-4 text-sm text-hazard">No language model is connected: this server answers for everybody with canned replies.</p>
+		<p class="mt-4 text-sm text-hazard">{ended ? 'No language model took part: everybody was given the same canned replies.' : 'No language model is connected: this server answers for everybody with canned replies.'}</p>
 	{/if}
 
 	<div class="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
@@ -458,28 +474,34 @@
 				<div><dt class="text-muted">Moves between places</dt><dd class="mt-1 text-base tabular-nums">{totalMoves}</dd></div>
 				{#if helped}<div><dt class="text-muted">Times somebody helped</dt><dd class="mt-1 text-base tabular-nums">{helped}</dd></div>{/if}
 			</dl>
-			{#if run.evaluation?.narrative}
-				<h3 class="mt-6 text-sm font-medium">The evaluator’s account</h3>
-				<p class="mt-2 max-w-[75ch] whitespace-pre-wrap break-words text-sm text-on-surface">{run.evaluation.narrative}</p>
-			{/if}
-			{#if scores.length}
-				<h3 class="mt-6 text-sm font-medium">Scores the language model gave, out of 10</h3>
-				{#if cannedReplies}
-					<p class="mt-2 text-sm text-hazard">Canned numbers from the server’s offline mode. They judge nothing.</p>
-				{:else}
-					<dl class="mt-2 flex flex-wrap gap-x-6 gap-y-2 text-sm">
-						{#each scores as [key, value]}
-							<div class="flex gap-2"><dt class="text-on-surface">{label(key)}</dt><dd class="tabular-nums">{num(value)}</dd></div>
-						{/each}
-					</dl>
-				{/if}
-			{:else if run.evaluation?.error}
-				<p class="mt-6 text-sm text-on-surface">The evaluator failed: {run.evaluation.error}</p>
-			{/if}
 			<p class="mt-6 text-sm text-muted">
 				{count(messages.length, 'message')}{tokens ? `, ${tokens.toLocaleString()} tokens written` : ''}{minutes !== null ? `, ${minutes < 1 ? 'under a minute' : count(Math.round(minutes), 'minute')} of running time` : ''}{Number(run.metrics.cost_estimate_usd) > 0 ? `, about $${Number(run.metrics.cost_estimate_usd).toFixed(2)}` : ''}
 			</p>
 		</section>
+
+		{#if run.evaluation?.narrative || scores.length || run.evaluation?.error}
+			<section class="mt-6 rounded-xl border border-dashed border-outline p-5 text-sm" aria-labelledby="opinion-title">
+				<h2 id="opinion-title" class="text-base font-medium">What the language model thought of it</h2>
+				{#if run.evaluation.error}
+					<p class="mt-2 text-on-surface">It was asked to judge the run and failed: {run.evaluation.error}</p>
+				{:else if cannedReplies}
+					<p class="mt-2 text-hazard">Nothing: no model took part in this run, and a canned reply judges nothing.</p>
+				{:else}
+					<p class="mt-1 text-muted">An opinion, asked for after the last step. Nothing here was counted.</p>
+					{#if run.evaluation.narrative}
+						<p class="mt-4 max-w-[75ch] whitespace-pre-wrap break-words text-on-surface">{run.evaluation.narrative}</p>
+					{/if}
+					{#if scores.length}
+						<h3 class="mt-4 font-medium">Scores it gave, out of 10</h3>
+						<dl class="mt-2 flex flex-wrap gap-x-6 gap-y-2">
+							{#each scores as [key, value]}
+								<div class="flex gap-2"><dt class="text-on-surface">{label(key)}</dt><dd class="tabular-nums">{num(value)}</dd></div>
+							{/each}
+						</dl>
+					{/if}
+				{/if}
+			</section>
+		{/if}
 	{/if}
 
 	{#if live}

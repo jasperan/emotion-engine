@@ -2,6 +2,7 @@
 	import { beforeNavigate } from '$app/navigation';
 	import type { ScenarioInput } from '$lib/api';
 	import { openingFrame } from '$lib/run-model';
+	import { USUAL_STEPS } from '$lib/run-options';
 	import { newPersona, newUid, problems, toScenario, type Draft, type PersonDraft } from '$lib/scenario-draft';
 	import ErrorNote from './ErrorNote.svelte';
 	import PersonDialog from './PersonDialog.svelte';
@@ -115,8 +116,9 @@
 					<input id="hazard" type="range" min="0" max="10" class="h-10 w-full accent-hazard" bind:value={draft.hazard} />
 				</div>
 				<div>
-					<label class="label" for="steps">Steps before it ends</label>
-					<input id="steps" class="input" type="number" min="1" max="10000" bind:value={draft.maxSteps} />
+					<label class="label" for="steps">Step limit</label>
+					<input id="steps" class="input" type="number" min="1" max="10000" bind:value={draft.maxSteps} aria-describedby="steps-hint" />
+					<p id="steps-hint" class="hint">When you start a run it suggests {USUAL_STEPS} steps, or this many if that is fewer.</p>
 				</div>
 			</div>
 		</section>

@@ -28,7 +28,7 @@
 		{@const stress = average(run, 'avg_stress')}
 		<li class="border-b border-outline/50">
 			<a href="/runs/{run.id}" class="row grid items-center py-3 text-sm transition-colors duration-150 hover:bg-surface-alt/60 {names ? 'named' : ''}">
-				{#if names}<span class="wide min-w-0 break-words font-medium">{names[run.scenario_id] ?? 'Deleted scenario'}</span>{/if}
+				{#if names}<span class="wide min-w-0 break-words font-medium">{run.scenario_name ?? names[run.scenario_id] ?? 'Deleted scenario'}</span>{/if}
 				<span class={names ? 'text-on-surface' : 'wide font-medium'}>{formatDate(run.started_at ?? run.created_at)}</span>
 				<span><RunStatus status={run.status} /></span>
 				<span class="tabular-nums text-on-surface md:text-right"><span class="md:sr-only">Step </span>{run.current_step}</span>

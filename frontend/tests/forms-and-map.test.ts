@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import type { ScenarioInput } from '../src/lib/api.ts';
 import { describeFailure } from '../src/lib/api-errors.ts';
 import { layoutPlaces, linksOf } from '../src/lib/place-layout.ts';
+import { modelCalls, suggestedSteps } from '../src/lib/run-options.ts';
 import { problems, toDraft, toScenario } from '../src/lib/scenario-draft.ts';
 
 const scenario = (): ScenarioInput =>
@@ -84,4 +85,15 @@ test('failures read as sentences, never as [object Object]', () => {
 	);
 	assert.equal(describeFailure(429, 'Rate limit exceeded'), 'Rate limit exceeded');
 	assert.match(describeFailure(502, '<html>'), /error 502/);
+});
+
+test('a new run is short, and its cost is known before it starts', () => {
+	assert.equal(suggestedSteps(100), 8);
+	assert.equal(suggestedSteps(5), 5);
+	assert.equal(suggestedSteps(null), 8);
+	assert.equal(suggestedSteps(-5), 8);
+	assert.equal(modelCalls(10, 8, true), 'About 88 model calls');
+	assert.equal(modelCalls(10, 8, false), 'Up to about 248 model calls');
+	assert.equal(modelCalls(10, null, true), '');
+	assert.equal(modelCalls(10, 1.5, true), '');
 });

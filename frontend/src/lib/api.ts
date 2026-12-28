@@ -59,6 +59,12 @@ export interface Run {
 	current_step: number;
 	max_steps: number;
 	seed: number | null;
+	/** Whether people know only what they can perceive. Missing on servers that do not report it. */
+	grounded?: boolean;
+	/** What answered for the people. Null for a run that has not started or is older than this field. */
+	llm_backend?: string | null;
+	/** What the scenario was called when the run started. */
+	scenario_name?: string | null;
 	world_state: WorldState;
 	metrics: Record<string, unknown>;
 	evaluation: Evaluation;
@@ -121,6 +127,12 @@ export interface Scenario {
 	created_at: string;
 	updated_at: string;
 }
+
+/** The scenario a run was started with, which later edits do not change. */
+export type RunScenario = Pick<Scenario, 'id' | 'name' | 'description' | 'config' | 'agent_templates'> & {
+	/** False when nothing was stored with the run, so this is the scenario as it is now. */
+	as_run: boolean;
+};
 
 export interface AgentTemplate {
 	name: string;
@@ -218,9 +230,10 @@ export const runs = {
 	list: (scenarioId?: string) =>
 		apiCall<Run[]>(`/runs/${scenarioId ? `?scenario_id=${encodeURIComponent(scenarioId)}` : ''}`),
 	get: (id: string) => apiCall<Run>(`/runs/${id}`),
+	scenario: (id: string) => apiCall<RunScenario>(`/runs/${id}/scenario`),
 	status: (id: string) => apiCall<EngineStatus>(`/runs/${id}/status`),
-	create: (scenarioId: string, seed?: number, maxSteps?: number) =>
-		apiCall<Run>('/runs/', post({ scenario_id: scenarioId, seed, max_steps: maxSteps })),
+	create: (options: { scenario_id: string; seed?: number; max_steps?: number; grounded?: boolean }) =>
+		apiCall<Run>('/runs/', post(options)),
 	control: (id: string, action: 'start' | 'pause' | 'resume' | 'stop' | 'step') =>
 		apiCall<{ status: string }>(`/runs/${id}/control`, post({ action })),
 	delete: (id: string) => apiCall<{ status: string }>(`/runs/${id}`, { method: 'DELETE' }),

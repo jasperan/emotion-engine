@@ -5,6 +5,7 @@
 	import { ApiError, runs, scenarios, type Run, type Scenario } from '$lib/api';
 	import { openingFrame } from '$lib/run-model';
 	import { count, label, num } from '$lib/format';
+	import { modelCalls, suggestedSteps } from '$lib/run-options';
 	import { resetHeader, setHeader } from '$lib/stores/header';
 	import ErrorNote from '$lib/components/ErrorNote.svelte';
 	import PlaceMap from '$lib/components/PlaceMap.svelte';
@@ -19,6 +20,7 @@
 	let busy = '';
 	let seedText = '';
 	let maxSteps: number | null = null;
+	let grounded = true;
 
 	$: frame = scenario && openingFrame(scenario);
 	$: places = scenario?.config.initial_state?.locations ?? {};
@@ -29,7 +31,7 @@
 		loadError = '';
 		try {
 			[scenario, runList] = await Promise.all([scenarios.get(id), runs.list(id)]);
-			maxSteps = scenario.config.max_steps ?? 100;
+			maxSteps = suggestedSteps(scenario.config.max_steps);
 			setHeader({ breadcrumb: [{ label: 'Library', href: '/library' }], title: scenario.name });
 		} catch (e) {
 			loadError =
@@ -48,7 +50,7 @@
 		busy = 'Starting';
 		actionError = '';
 		try {
-			const run = await runs.create(id, seed, maxSteps ?? undefined);
+			const run = await runs.create({ scenario_id: id, seed, max_steps: maxSteps ?? undefined, grounded });
 			await runs.control(run.id, 'start');
 			await goto(`/runs/${run.id}`);
 		} catch (e) {
@@ -103,17 +105,33 @@
 		</div>
 	</header>
 
-	<form class="mt-6 flex flex-wrap items-center gap-x-4 gap-y-3" on:submit|preventDefault={start}>
-		<button type="submit" class="btn btn-primary" disabled={!!busy || !people.length}>{busy || 'Start a run'}</button>
-		<div class="flex items-center gap-2 text-sm">
-			<label for="steps" class="text-on-surface">Steps</label>
-			<input id="steps" type="number" min="1" max="10000" required class="input w-24" bind:value={maxSteps} />
+	<form class="card mt-6 grid gap-5" aria-label="Start a run" on:submit|preventDefault={start}>
+		<div class="flex flex-wrap items-start gap-x-6 gap-y-4">
+			<div>
+				<label for="steps" class="label">Steps</label>
+				<input id="steps" type="number" min="1" max="10000" required class="input !w-28" bind:value={maxSteps} />
+			</div>
+			<div class="min-w-0 flex-1 basis-60">
+				<label for="seed" class="label">Seed</label>
+				<input id="seed" class="input !w-32" inputmode="numeric" placeholder="Random" bind:value={seedText} aria-describedby="seed-hint" />
+				<p id="seed-hint" class="hint">
+					{grounded
+						? 'Two runs with the same seed get the same chance events, and the model gets the seed too.'
+						: 'Two runs with the same seed get the same chance events. What the model says can still differ.'}
+				</p>
+			</div>
 		</div>
-		<div class="flex items-center gap-2 text-sm">
-			<label for="seed" class="text-on-surface">Seed</label>
-			<input id="seed" class="input w-28" inputmode="numeric" placeholder="Random" bind:value={seedText} aria-describedby="seed-hint" />
+		<div class="flex items-start gap-3">
+			<input id="grounded" type="checkbox" class="mt-1 h-4 w-4 shrink-0" bind:checked={grounded} aria-describedby="grounded-hint" />
+			<div>
+				<label for="grounded" class="text-sm font-medium">Grounded mode</label>
+				<p id="grounded-hint" class="hint max-w-[70ch]">People know only what they can see or hear and can physically help each other; without it, everybody is told everything.</p>
+			</div>
 		</div>
-		<p id="seed-hint" class="flex-1 basis-60 text-sm text-muted">Use the same seed for two runs to repeat the same chance events.</p>
+		<div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+			<button type="submit" class="btn btn-primary" disabled={!!busy || !people.length}>{busy || 'Start a run'}</button>
+			<p class="text-sm tabular-nums text-on-surface" aria-live="polite">{people.length ? modelCalls(people.length, maxSteps, grounded) : ''}</p>
+		</div>
 	</form>
 	{#if !people.length}<p class="mt-3 text-sm text-hazard">Add at least one person before starting a run.</p>{/if}
 	{#if actionError}<div class="mt-4"><ErrorNote message={actionError} /></div>{/if}

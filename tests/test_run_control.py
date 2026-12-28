@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -68,15 +69,16 @@ async def api(tmp_path, monkeypatch):
 
 @pytest.fixture
 def slow_steps(monkeypatch):
-    """Steps wait for the returned event."""
-    go_on, real = asyncio.Event(), SimulationEngine._execute_step
+    """Steps set ``began`` and then wait for ``go_on``."""
+    events, real = SimpleNamespace(began=asyncio.Event(), go_on=asyncio.Event()), SimulationEngine._execute_step
 
     async def step(self, *args):
-        await go_on.wait()
+        events.began.set()
+        await events.go_on.wait()
         await real(self, *args)
 
     monkeypatch.setattr(SimulationEngine, "_execute_step", step)
-    return go_on
+    return events
 
 
 @pytest.mark.asyncio
@@ -105,8 +107,9 @@ async def test_pause_step_resume_and_stop(api, slow_steps):
     run_id = await api.new_run(steps=4)
     assert await api.control(run_id, "start") == 200
     assert await api.control(run_id, "resume") == await api.control(run_id, "step") == 409  # it is running
+    await slow_steps.began.wait()  # a pause before the first step would leave none
     assert await api.control(run_id, "pause") == 200
-    slow_steps.set()
+    slow_steps.go_on.set()
     await api.finished(run_id)
     assert (await api.stored(run_id))[:2] == (RunStatus.PAUSED, [1])
     assert await api.control(run_id, "pause") == await api.control(run_id, "start") == 409
@@ -114,7 +117,7 @@ async def test_pause_step_resume_and_stop(api, slow_steps):
     assert sorted(await asyncio.gather(api.control(run_id, "step"), api.control(run_id, "step"))) == [200, 409]
     assert (await api.stored(run_id))[:2] == (RunStatus.PAUSED, [1, 2])
 
-    slow_steps.clear()
+    slow_steps.go_on.clear()
     assert sorted(await asyncio.gather(api.control(run_id, "resume"), api.control(run_id, "resume"))) == [200, 409]
     assert await api.control(run_id, "stop") == 200
     assert await api.control(run_id, "stop") == await api.control(run_id, "resume") == 409
@@ -122,10 +125,12 @@ async def test_pause_step_resume_and_stop(api, slow_steps):
 
 
 async def _paused(api, slow_steps, steps: int) -> str:
+    """A run paused after its first step."""
     run_id = await api.new_run(steps)
     await api.control(run_id, "start")
+    await slow_steps.began.wait()
     await api.control(run_id, "pause")
-    slow_steps.set()
+    slow_steps.go_on.set()
     await api.finished(run_id)
     return run_id
 
@@ -133,14 +138,40 @@ async def _paused(api, slow_steps, steps: int) -> str:
 @pytest.mark.asyncio
 async def test_a_run_can_be_stopped_during_a_single_step(api, slow_steps):
     run_id = await _paused(api, slow_steps, 3)
-    slow_steps.clear()
+    slow_steps.go_on.clear()
+    slow_steps.began.clear()
     step = asyncio.create_task(api.control(run_id, "step"))
-    while run_id not in SimulationManager.get_instance()._stepping:
-        await asyncio.sleep(0.01)
+    await slow_steps.began.wait()
     assert await api.control(run_id, "resume") == 409
     assert await api.control(run_id, "stop") == 200
     assert await step == 409
     assert (await api.stored(run_id))[:2] == (RunStatus.CANCELLED, [1])
+
+
+@pytest.mark.asyncio
+async def test_stopping_waits_for_the_statement_under_way(api, monkeypatch):
+    """A commit cut off halfway can leave the database locked."""
+    committing, go_on, real, cut_off = asyncio.Event(), asyncio.Event(), AsyncSession.commit, []
+
+    async def commit(self):
+        if asyncio.current_task() in SimulationManager.get_instance()._tasks.values():
+            committing.set()
+            try:
+                await go_on.wait()
+            except asyncio.CancelledError:
+                cut_off.append(self)
+                raise
+        await real(self)
+
+    monkeypatch.setattr(AsyncSession, "commit", commit)
+    run_id = await api.new_run()
+    await api.control(run_id, "start")
+    await committing.wait()
+    stop = asyncio.create_task(api.control(run_id, "stop"))
+    await asyncio.wait({stop}, timeout=0.2)  # returns early only if stop does not wait
+    go_on.set()
+    assert (await stop, cut_off) == (200, [])
+    assert (await api.stored(run_id))[0] == RunStatus.CANCELLED
 
 
 @pytest.mark.asyncio

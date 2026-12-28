@@ -265,3 +265,13 @@ async def test_several_programs_can_create_the_same_new_database(tmp_path):
     for process in started:
         _, error = await process.communicate()
         assert process.returncode == 0, error.decode()[-600:]
+
+
+@pytest.mark.asyncio
+async def test_the_environment_of_a_server_run_is_told_the_scenario(db):
+    """The command line passed the description on, the server did not: same seed, another run."""
+    scenario = await _flood(db)
+    run = await _run(db, scenario, grounded=True)
+    engine = SimulationManager.get_instance().get_engine(run.id)
+    environment = next(a for a in engine.agents.values() if a.role == "environment")
+    assert scenario.description and scenario.description in environment.build_context(engine.world_state, [])

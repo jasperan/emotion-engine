@@ -1,5 +1,6 @@
 """Simulation Manager - manages multiple concurrent runs"""
 import asyncio
+import inspect
 import logging
 from datetime import datetime, timezone
 from typing import Any, Callable
@@ -30,6 +31,29 @@ ALLOWED_IN = {
 
 class RunConflict(Exception):
     """The run is in a state that does not allow the action."""
+
+
+class EngineSession:
+    """An engine's database session that tells when no statement is under way.
+
+    A session cannot run two statements at once, and a task cancelled in the middle of one can
+    leave its connection holding a lock on the database.
+    """
+
+    def __init__(self, session: AsyncSession):
+        self._session = session
+        self.busy = asyncio.Lock()
+
+    def __getattr__(self, name: str) -> Any:
+        found = getattr(self._session, name)
+        if not inspect.iscoroutinefunction(found):
+            return found
+
+        async def alone(*args: Any, **kwargs: Any) -> Any:
+            async with self.busy:
+                return await found(*args, **kwargs)
+
+        return alone
 
 
 class SimulationManager:
@@ -73,6 +97,8 @@ class SimulationManager:
     async def control(self, db: AsyncSession, run_id: str, action: str) -> None:
         """Start, pause, resume, stop or step a run, or raise RunConflict if its status forbids it."""
         async with self.lock(run_id):
+            if action == "stop":  # before the status is read, or the run could finish in between
+                await self._halt(run_id)
             run = await db.get(Run, run_id, populate_existing=True)
             if run is None:
                 raise RunConflict(f"Cannot {action} this run: it was deleted.")
@@ -160,7 +186,7 @@ class SimulationManager:
 
         # Create a new dedicated session for this engine
         from emotionsim.core.database import async_session_maker as AsyncSessionLocal
-        engine_session = AsyncSessionLocal()
+        engine_session = EngineSession(AsyncSessionLocal())
 
         # Create engine
         engine = SimulationEngine(
@@ -175,6 +201,7 @@ class SimulationManager:
             "agent_templates": scenario.agent_templates,
             "seed": run.seed,
             "grounded": run.grounded,
+            "description": scenario.description,
         }
 
         # Agents and the engine task pick the run's LLM backend up from the
@@ -218,14 +245,18 @@ class SimulationManager:
 
     async def stop_run(self, run_id: str) -> None:
         """Stop a simulation"""
+        await self._halt(run_id)
         engine = self._engines.get(run_id)
         if engine:
             await engine.stop()
 
-        # Cancel background task
-        task = self._tasks.get(run_id)
-        if task and not task.done():
-            task.cancel()
+    async def _halt(self, run_id: str) -> None:
+        """Cancel what the run is doing, between two statements, and wait until it is over"""
+        engine, task = self._engines.get(run_id), self._tasks.get(run_id)
+        if engine and task and not task.done():
+            async with engine.db.busy:
+                task.cancel()
+                await asyncio.wait({task})
 
     async def _begin_step(self, db: AsyncSession, run: Run) -> asyncio.Task:
         """Start a single step of a paused run, as a task that stop_run can cancel"""
@@ -331,7 +362,7 @@ class SimulationManager:
 
         # Create a new dedicated session for this engine
         from emotionsim.core.database import async_session_maker as AsyncSessionLocal
-        engine_session = AsyncSessionLocal()
+        engine_session = EngineSession(AsyncSessionLocal())
 
         # Create engine with dedicated session
         engine = SimulationEngine(

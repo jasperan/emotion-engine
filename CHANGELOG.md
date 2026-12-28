@@ -39,6 +39,8 @@
 - Places the environment made up joined the map.
 - Plans a model wrapped in a Markdown fence were thrown away.
 - An installed `run` wrote its logs into `site-packages`, deleted the logs of the run before it, and stopped when it could not write.
+- Stopping a run while it was saving could answer with an error or leave the SQLite database locked.
+- Runs started from the dashboard, the terminal interface or the API did not tell the environment the scenario's description, so the same seed gave another run than on the command line.
 - Editing a scenario changed how earlier runs were shown.
 - After a restart, a resumed run lost its kind of disaster.
 - Ollama cut long prompts silently, because the context size was never sent.

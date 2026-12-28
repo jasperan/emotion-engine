@@ -229,12 +229,13 @@ func TestPauseSaysWhatItWillDo(t *testing.T) {
 	if cmd == nil || !strings.Contains(ansi.Strip(a.render()), "pausing after this step") {
 		t.Error("space gave no sign that the run will pause")
 	}
-	for status, want := range map[string]string{"completed": "The run has finished", "paused": "cannot be resumed"} {
-		a := openDashboard(t, status, 120, 40)
-		a.session.state.LoadedInEngine = false
-		if a, cmd = keys(t, a, "space"); cmd != nil || !strings.Contains(ansi.Strip(a.render()), want) {
-			t.Errorf("space on a %s run: want %q", status, want)
-		}
+	a = openDashboard(t, "completed", 120, 40)
+	if a, cmd = keys(t, a, "space"); cmd != nil || !strings.Contains(ansi.Strip(a.render()), "The run has finished") {
+		t.Error("space on a finished run did something, or did not say why not")
+	}
+	a = openDashboard(t, "paused", 120, 40)
+	if _, cmd = keys(t, a, "space"); cmd == nil {
+		t.Error("space did not resume a paused run")
 	}
 }
 

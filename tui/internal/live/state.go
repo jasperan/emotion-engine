@@ -206,10 +206,6 @@ type State struct {
 	Proposals     []Proposal
 	Bonds         []Bond
 
-	// LoadedInEngine is false when the backend says it holds no live engine for
-	// this run, which makes pause and resume no-ops.
-	LoadedInEngine bool
-
 	names   map[string]string // every agent id, including the environment
 	roles   map[string]string
 	index   map[string]*Person
@@ -222,18 +218,17 @@ type State struct {
 // New returns an empty state.
 func New() *State {
 	return &State{
-		LoadedInEngine: true,
-		Together:       map[Pair]int{},
-		Addressed:      map[[2]string]int{},
-		Joined:         map[[2]string]int{},
-		Helped:         map[[2]string]int{},
-		InfluenceEdge:  map[[2]string]float64{},
-		names:          map[string]string{},
-		roles:          map[string]string{},
-		index:          map[string]*Person{},
-		keys:           map[string]int{},
-		applied:        map[int]bool{},
-		places:         map[string]*Place{},
+		Together:      map[Pair]int{},
+		Addressed:     map[[2]string]int{},
+		Joined:        map[[2]string]int{},
+		Helped:        map[[2]string]int{},
+		InfluenceEdge: map[[2]string]float64{},
+		names:         map[string]string{},
+		roles:         map[string]string{},
+		index:         map[string]*Person{},
+		keys:          map[string]int{},
+		applied:       map[int]bool{},
+		places:        map[string]*Place{},
 	}
 }
 
@@ -774,7 +769,6 @@ func (s *State) Apply(evt api.WSMessage) (castChanged bool) {
 	switch evt.Event {
 	case "connected", "status":
 		st := str(d, "status")
-		s.LoadedInEngine = st != "not_found"
 		// The engine reports its own state names; only the ones that map onto a
 		// run status are taken, the run record supplies the rest.
 		if st == "running" || st == "paused" {
@@ -785,7 +779,7 @@ func (s *State) Apply(evt api.WSMessage) (castChanged bool) {
 		}
 
 	case "run_started", "resumed":
-		s.Status, s.LoadedInEngine = "running", true
+		s.Status = "running"
 	case "run_paused":
 		s.Status = "paused"
 	case "run_stopped":

@@ -199,8 +199,8 @@ func TestRunStatusFollowsTheEngine(t *testing.T) {
 	}
 	s.Status = "paused"
 	s.Apply(event(t, "connected", `{"status":"not_found"}`))
-	if s.LoadedInEngine || s.Status != "paused" {
-		t.Errorf("a run without an engine: loaded=%v status=%q", s.LoadedInEngine, s.Status)
+	if s.Status != "paused" {
+		t.Errorf("a run without an engine: status=%q", s.Status)
 	}
 }
 

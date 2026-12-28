@@ -234,8 +234,6 @@ func (m DashboardModel) pause() (DashboardModel, tea.Cmd) {
 		return m, m.s.control("start")
 	case live.Finished(st.Status):
 		m.s.notice = "The run has finished. r replays it."
-	case st.Status == "paused" && !st.LoadedInEngine:
-		m.s.notice = "The backend was restarted and no longer holds this run, so it cannot be resumed."
 	case st.Status == "paused":
 		m.s.intent = "resuming"
 		return m, m.s.control("resume")

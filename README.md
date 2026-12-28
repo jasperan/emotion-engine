@@ -94,7 +94,7 @@ That is grounded mode. `whatif` always uses it and `run` uses it with `--grounde
 
 - **Not a forecast.** The people are characters written by a language model. Nothing here has been compared with how real people behave in a flood.
 - **Not a proof.** Five pairs of runs are few, one model is one model, and another disaster is another question.
-- **Not exactly repeatable on every model server.** The seed fixes the engine and is passed to the model. On one Ollama server the recorded run came out the same twice, word for word. Another server, model file or graphics card can give another run.
+- **Not exactly repeatable on every model server.** The seed fixes the engine and is passed to the model. On one Ollama server the recorded run came out the same three times, word for word, twice from the command line and once through the web server. Another server, model file or graphics card can give another run.
 - **Not subtle with a small model.** The recorded run uses Qwen3.5 4B squeezed to 3 bits. People repeat themselves, and sometimes grab the arm of somebody who is not there. The engine lets the words stand but not the deed.
 
 ## Scenarios

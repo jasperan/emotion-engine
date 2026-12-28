@@ -46,8 +46,9 @@ shot() {
     print line
   }' >"$work/$1.ansi"
   # freeze's own PNG output crashes on screens of this size, so Chrome draws the SVG.
+  # It prefers a pipe on stdin to the file, hence /dev/null.
   freeze "$work/$1.ansi" --language ansi --output "$work/$1.svg" \
-    --background "#181825" --padding 16 --font.size 14 --line-height 1.2 >/dev/null
+    --background "#181825" --padding 16 --font.size 14 --line-height 1.2 </dev/null >/dev/null
   local size
   size=$(sed -n 's/^<svg width="\([0-9]*\)[.0-9]*" height="\([0-9]*\).*/\1,\2/p' "$work/$1.svg")
   google-chrome --headless --disable-gpu --no-first-run --user-data-dir="$work/chrome" \

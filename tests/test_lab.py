@@ -131,7 +131,7 @@ def test_outcomes_count_what_the_recording_shows():
 def test_a_column_of_several_runs_shows_their_average():
     base = {"people": 8, "health_end": 6.0, "stress_end": 5.0, "help": [], "went_into_danger": [], "alone_at_end": []}
     table = dict(rows([[{**base, "out_of_danger_end": 4}, {**base, "out_of_danger_end": 7}]]))
-    assert table["out of danger at the end"] == ["5.5 of 8"]
+    assert table["out of danger at the end"] == ["5.5 of 8 (69%)"]
 
 
 @pytest.mark.parametrize("content,reason", [

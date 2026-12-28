@@ -77,5 +77,10 @@ def rows(columns: list[list[dict[str, Any]]]) -> list[tuple[str, list[str]]]:
 
     table = [(label, [cell(runs, count) for runs in columns]) for label, count in ROWS]
     label, safe = table[0]
-    table[0] = (label, [f"{n} of {cell(runs, lambda o: o['people'])}" for n, runs in zip(safe, columns)])
+    # Without a share, 5.6 of 8 and 5 of 7 look different; they are 70% and 71%.
+    table[0] = (label, [
+        f"{n} of {cell(runs, lambda o: o['people'])}"
+        f" ({sum(o['out_of_danger_end'] for o in runs) / sum(o['people'] for o in runs):.0%})"
+        for n, runs in zip(safe, columns)
+    ])
     return table

@@ -15,10 +15,12 @@ const SPOTS: Record<string, [number, number]> = {
 
 const PATHS = PLACES.flatMap((a) => NEARBY[a].filter((b) => a < b).map((b) => [a, b] as const));
 
-export default function DistrictMap({ people, idle, selected, onPerson, onPlace }: {
+export default function DistrictMap({ people, idle, danger, selected, onPerson, onPlace }: {
   people: Person[];
-  /** People drawn hollow: they get no turn. */
+  /** People drawn hollow: they get no turn, or are out of sight. */
   idle?: Set<number>;
+  /** Places drawn as in danger. */
+  danger?: Set<string>;
   selected?: number;
   onPerson?: (n: number) => void;
   onPlace?: (place: string) => void;
@@ -49,8 +51,9 @@ export default function DistrictMap({ people, idle, selected, onPerson, onPlace 
         return (
           <div key={place} className="map-place" style={{ left: `${left}%`, top: `${top}%` }}>
             {onPlace ? (
-              <button type="button" className="map-label" onClick={() => onPlace(place)}>
+              <button type="button" className="map-label" data-danger={danger?.has(place)} onClick={() => onPlace(place)}>
                 <span className="sr-only">Move to </span>{placeName(place)}
+                {danger?.has(place) && <span className="sr-only">, in danger</span>}
               </button>
             ) : (
               <span className="map-label">{placeName(place)}</span>

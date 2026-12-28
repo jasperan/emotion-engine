@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
-/* Emotion Engine, interactive explorer. A flood control room at night:
+/* EmotionSim, interactive explorer. A flood control room at night:
    blue-black surfaces, grey text, one teal reading light. */
 
 :root {
@@ -130,6 +130,26 @@ code {
   font-size: 0.86em;
   color: var(--foreground);
   overflow-wrap: anywhere;
+}
+
+/* Which mode a section is about. */
+.mode { margin-bottom: 8px; font-size: 14px; font-weight: 500; color: var(--text-muted); }
+.mode[data-mode="grounded"] { color: var(--accent); }
+.mode[data-mode="older"] { color: var(--tense); }
+
+.compare { margin-top: 32px; border-top: 1px solid var(--line); font-size: 15px; line-height: 1.6; }
+.compare > div {
+  display: grid;
+  grid-template-columns: 168px minmax(0, 1fr) minmax(0, 1fr);
+  gap: 4px 24px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.compare dt { color: var(--text-muted); }
+.compare dd { color: var(--text-secondary); }
+@media (max-width: 640px) {
+  .compare > div { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 16px; }
+  .compare dt { grid-column: 1 / -1; }
 }
 
 /* ---- Widget ---- */
@@ -263,6 +283,7 @@ input[type="range"]:focus-visible { outline-offset: 0; border-radius: 4px; }
 }
 button.map-label { cursor: pointer; }
 button.map-label:hover { border-color: var(--accent); }
+.map-label[data-danger="true"] { border-color: var(--desperate); color: var(--desperate); }
 .map-people { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; width: 108px; }
 .dot {
   display: inline-grid;

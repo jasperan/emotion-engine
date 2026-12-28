@@ -6,3 +6,5 @@ export { default as EmotionContagionWidget } from "./EmotionContagionWidget";
 export { default as OpinionDynamicsWidget } from "./OpinionDynamicsWidget";
 export { default as RumorWidget } from "./RumorWidget";
 export { default as ScalingWidget } from "./ScalingWidget";
+export { default as PerceptionWidget } from "./PerceptionWidget";
+export { default as DangerWidget } from "./DangerWidget";

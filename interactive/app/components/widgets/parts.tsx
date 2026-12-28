@@ -4,6 +4,17 @@ import { PEOPLE, type Person } from "../../lib/riverside.ts";
 
 const REPO = "https://github.com/jasperan/emotion-engine/blob/main/";
 
+const MODES = {
+  grounded: "Grounded mode",
+  both: "Both modes",
+  older: "Older default only",
+};
+
+/** Says which mode a section is about. */
+export function Mode({ of }: { of: keyof typeof MODES }) {
+  return <p className="mode" data-mode={of}>{MODES[of]}</p>;
+}
+
 /** The frame every widget shares: something to try, the controls, the Python it copies. */
 export function Widget({ tryThis, sources, note, children }: {
   tryThis: ReactNode;

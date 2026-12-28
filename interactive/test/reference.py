@@ -1,6 +1,8 @@
 """Prints results from the real engine as JSON, for parity.test.mjs to compare."""
+import asyncio
 import json
 import random
+import re
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -8,9 +10,8 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from emotionsim.agents.base import Agent  # noqa: E402
 from emotionsim.agents.cognitive_engine import CognitiveEngine, CognitivePhase  # noqa: E402
-from emotionsim.agents.grounded import condition  # noqa: E402
+from emotionsim.agents.grounded import condition, situation  # noqa: E402
 from emotionsim.agents.human import HumanAgent  # noqa: E402
 from emotionsim.agents.intent_memory import IntentMemory, Plan  # noqa: E402
 from emotionsim.agents.lightweight_agent import LightweightAgent  # noqa: E402
@@ -18,9 +19,11 @@ from emotionsim.agents.personality_mechanics import PersonalityMechanics  # noqa
 from emotionsim.scenarios.rising_flood import create_rising_flood_scenario  # noqa: E402
 from emotionsim.schemas.persona import Persona  # noqa: E402
 from emotionsim.simulation.emotion_contagion import EmotionContagion  # noqa: E402
+from emotionsim.simulation.engine import SimulationEngine  # noqa: E402
 from emotionsim.simulation.opinion_dynamics import OpinionDynamics  # noqa: E402
 from emotionsim.simulation.rumor import chain_id, distort_text  # noqa: E402
 from emotionsim.simulation.scene_director import SceneDirector  # noqa: E402
+from emotionsim.simulation.scene_processor import SceneProcessor  # noqa: E402
 from emotionsim.simulation.topic_extractor import estimate_stance, extract_topics  # noqa: E402
 
 TRAITS = [
@@ -38,11 +41,11 @@ SENTENCES = [
 
 
 def respond_probability(agent, happened, others):
-    """should_respond returns random() < p; bisect the draw to recover p."""
+    """should_respond returns a draw < p; bisect the draw to recover p."""
     low, high = 0.0, 1.0
     for _ in range(50):
         mid = (low + high) / 2
-        with patch("emotionsim.agents.human.random.random", return_value=mid):
+        with patch("emotionsim.agents.human.run_random", return_value=SimpleNamespace(random=lambda: mid)):
             low, high = (mid, high) if agent.should_respond(happened, happened, others) else (low, mid)
     return low
 
@@ -64,6 +67,77 @@ def cycle(persona, moves):
         engine.reflect(intent, ["move"] if moved else [], step)
         rows.append([planned, plan.current_step])
     return rows
+
+
+def scene_order(people, taken, grounded):
+    """The order in which the engine gives turns to people who are in one place."""
+    order = []
+
+    async def tick(agent_id, *_):
+        order.append(int(agent_id))
+
+    runtime = SimpleNamespace(
+        agents={
+            str(i): SimpleNamespace(role="human", name=str(i), persona=SimpleNamespace(**p), dynamic_state={})
+            for i, p in enumerate(people)
+        },
+        scene_director=SceneDirector(), grounded=grounded, current_step=1, world_state={},
+        turns_taken={str(i): n for i, n in enumerate(taken)}, on_event=lambda *_: None,
+        _tick_single_agent=tick, _update_agents_in_world_state=lambda: None,
+    )
+    asyncio.run(SceneProcessor(runtime).run_single_scene("here", list(runtime.agents), [], [], []))
+    return order
+
+
+def danger_cost(hazard, grounded):
+    """Health lost by somebody who stands in a place in danger for one step."""
+    person = SimpleNamespace(role="human", dynamic_state={"location": "here", "health": 10.0, "stress_level": 1})
+    SimulationEngine._apply_location_health_effects(SimpleNamespace(
+        grounded=grounded, agents={"a": person},
+        world_state={"hazard_level": hazard, "locations": {"here": {"hazard_affected": True}}},
+    ))
+    return 10.0 - person.dynamic_state["health"]
+
+
+def perceptions(scenario, rng):
+    """What grounded people are told, with everybody and the water in random places."""
+    personas = [t.persona for t in scenario.agent_templates if t.persona][:8]
+    names = [re.sub(r" #\d+$", "", p.name) for p in personas]
+    cases = []
+    for _ in range(60):
+        locations = json.loads(json.dumps(scenario.config.initial_state["locations"]))
+        for place in locations.values():
+            place["hazard_affected"] = rng.random() < 0.5
+        people = {
+            str(i): {
+                "name": names[i], "role": "human", "location": rng.choice(list(locations)),
+                "health": rng.randint(0, 10), "stress_level": rng.randint(1, 10),
+            } for i in range(len(personas))
+        }
+        me, speaker = str(rng.randrange(8)), str(rng.randrange(8))
+        heard_by = SimulationEngine._speak_nearby(
+            SimpleNamespace(
+                _agent_locations={i: p["location"] for i, p in people.items()}, current_step=1,
+                world_state={"locations": locations},
+                message_bus=SimpleNamespace(speak=lambda _who, _where, listeners, *_: listeners),
+            ), speaker, "This way!")
+        messages = [{"from_agent": "flood", "content": "The water rises."}]
+        if me in heard_by:
+            messages.append({
+                "from_agent": speaker, "from_agent_name": names[int(speaker)],
+                "location": people[speaker]["location"], "content": "This way!",
+            })
+        agent = SimpleNamespace(id=me, dynamic_state=people[me], grounded_history=[], grounded_plan="", _action_feedback=[])
+        world = {
+            "current_step": 1, "agents": people, "locations": locations,
+            "_cast": {str(i): f"{p.age}, {p.occupation.lower()}" for i, p in enumerate(personas)},
+        }
+        cases.append({
+            "me": int(me), "speaker": int(speaker), "people": list(people.values()),
+            "danger": [name for name, place in locations.items() if place["hazard_affected"]],
+            "text": situation(agent, world, messages),
+        })
+    return cases
 
 
 def main():
@@ -101,9 +175,11 @@ def main():
         after = [p["stress_level"] for p in people]
         for event in EmotionContagion().propagate(list(agents), agents, trust_fn=lambda *_: trust):
             after[int(event.target_id)] = event.target_stress_after
-        turns = [aid for aid in agents]
-        first = SceneDirector().pick_initiator(turns, agents)
-        contagion.append({"people": people, "trust": trust, "after": after, "first": int(first)})
+        taken = [rng.randint(0, 3) for _ in people]
+        contagion.append({
+            "people": people, "trust": trust, "after": after, "taken": taken,
+            "order": scene_order(people, taken, False), "grounded_order": scene_order(people, taken, True),
+        })
         dials = {"influence": rng.random(), "bias": rng.random(), "speed": rng.random(), "trust": trust}
         listener, speaker = rng.uniform(-1, 1), rng.uniform(-1, 1)
         opinions.append({
@@ -122,15 +198,18 @@ def main():
         } for s in SENTENCES],
         "cast": [t.persona.model_dump() for t in scenario.agent_templates if t.persona],
         "places": {k: v["nearby"] for k, v in scenario.config.initial_state["locations"].items()},
-        "conditions": [condition({"stress_level": s}) for s in range(1, 11)],
+        "danger": [k for k, v in scenario.config.initial_state["locations"].items() if v["hazard_affected"]],
+        "conditions": [[condition({"health": h, "stress_level": s}) for s in range(1, 11)] for h in range(11)],
+        "perceptions": perceptions(scenario, rng),
+        "costs": [[danger_cost(h, grounded) for h in range(11)] for grounded in (False, True)],
         "reply": normalize_reply(),
     }))
 
 
 def normalize_reply():
     raw = {"action": "She runs.", "speech": "Go!", "thought": "Fear.", "emotion": "fear",
-           "move_to": "safe_hill", "helps": "Elena", "stress_level": 7, "propose": "x"}
-    return {"raw": raw, "out": Agent._normalize_response(SimpleNamespace(dynamic_state={}), raw)}
+           "move_to": "safe_hill", "helps": "Elena", "stress_level": 7, "plan": "Cross.", "propose": "x"}
+    return {"raw": raw, "out": HumanAgent(persona=Persona(name="P", age=30, sex="female", occupation="x"))._normalize_response(raw)}
 
 
 main()

@@ -65,12 +65,78 @@ export function stressWord(stress: number): "focused" | "tense" | "desperate" {
   return "focused";
 }
 
-/** The same in grounded mode, for someone unhurt: condition() in emotionsim/agents/grounded.py. */
-export function groundedWord(stress: number): string {
-  if (stress >= 9) return "panicking";
-  if (stress >= 7) return "very frightened";
-  return stress >= 5 ? "tense" : "calm";
+/* ---- emotionsim/agents/grounded.py ---- */
+
+/** condition(): how somebody looks to the others in grounded mode. */
+export function condition(health: number, stress: number): string {
+  if (health <= 0) return "unresponsive";
+  const body = health <= 3 ? "badly hurt" : health <= 6 ? "hurt" : "";
+  const mind = stress >= 9 ? "panicking" : stress >= 7 ? "very frightened" : stress >= 5 ? "tense" : "calm";
+  return body ? `${body}, ${mind}` : mind;
 }
+
+export interface Bystander {
+  name: string;
+  age: number;
+  occupation: string;
+  location: string;
+  health: number;
+  stress_level: number;
+}
+
+export interface Place {
+  /** The description without the sentences that name somebody. */
+  about: string;
+  notices: string[];
+  nearby: string[];
+}
+
+/** SimulationEngine._speak_nearby: who hears words said out loud. */
+export function inEarshot(speakerAt: string, listenerAt: string, places: Record<string, Place>): boolean {
+  return listenerAt === speakerAt || places[speakerAt].nearby.includes(listenerAt);
+}
+
+/** situation(): everything a person is told in the first step, word for word. */
+export function situation(
+  me: Bystander,
+  people: Bystander[],
+  places: Record<string, Place>,
+  danger: Set<string>,
+  narration: string,
+  shout?: { from: Bystander; words: string },
+): string {
+  const label = (place: string) => place.replaceAll("_", " ");
+  const here = me.location;
+  const lines = ["Step 1.", `\nWhat is happening around you:\n${narration}`];
+
+  if (shout && shout.from !== me && inEarshot(shout.from.location, here, places)) {
+    const origin = shout.from.location === here ? "" : ` (shouting from the ${label(shout.from.location)})`;
+    lines.push("\nWhat you heard since your last turn:", `- ${shout.from.name}${origin}: "${shout.words}"`);
+  }
+
+  lines.push(`\nNow you are at the ${label(here)}.`, places[here].about);
+  if (places[here].notices.length) lines.push(`You notice: ${places[here].notices.join("; ")}.`);
+  lines.push(
+    danger.has(here)
+      ? "This place is in danger: every step you stay costs you health."
+      : "This place is out of danger: nothing happens to you while you stay.",
+    `You: health ${pyRound(me.health)}/10, stress ${pyRound(me.stress_level)}/10.`,
+    "\nPlaces you can reach from here:",
+  );
+  for (const name of places[here].nearby) {
+    const there = people.filter((p) => p.location === name).map((p) => `${p.name} (${condition(p.health, p.stress_level)})`);
+    lines.push(`- ${label(name)} (${danger.has(name) ? "in danger, costs health" : "out of danger"}): ${there.join(", ") || "nobody in sight"}`);
+  }
+
+  const company = people
+    .filter((p) => p !== me && p.location === here)
+    .map((p) => `- ${p.name} (${p.age}, ${p.occupation.toLowerCase()}): ${condition(p.health, p.stress_level)}`);
+  lines.push("\nHere with you:", ...(company.length ? company : ["- nobody. You are alone here."]), "\nWhat do you do?");
+  return lines.join("\n");
+}
+
+/** SimulationEngine._apply_location_health_effects: what one step in a place in danger costs. */
+export const dangerCost = (hazard: number, grounded: boolean) => (hazard / 10) * (grounded ? 1 : 0.3);
 
 /* ---- emotionsim/agents/personality_mechanics.py ---- */
 
@@ -174,15 +240,16 @@ export function runCycle(p: Traits, moves: boolean[]): CycleRow[] {
 export const SCENE_MAX_TURNS = 3;
 
 /** Turn order at one location: most extraverted first, then cast order, cut at three.
-    Grounded mode passes the step of each person's last turn and serves the longest wait first. */
+    Grounded mode passes how many turns each person has had. Then nobody is cut, and whoever
+    has had the fewest goes first. */
 export function sceneTurns<T extends { extraversion: number }>(
   here: T[],
-  lastTurn?: (person: T) => number,
+  turnsTaken?: (person: T) => number,
 ): { acting: T[]; skipped: T[] } {
   if (here.length < 2) return { acting: here, skipped: [] };
   const first = here.reduce((best, p) => (p.extraversion > best.extraversion ? p : best));
   const order = [first, ...here.filter((p) => p !== first)];
-  if (lastTurn) order.sort((a, b) => lastTurn(a) - lastTurn(b));
+  if (turnsTaken) return { acting: order.sort((a, b) => turnsTaken(a) - turnsTaken(b)), skipped: [] };
   return { acting: order.slice(0, SCENE_MAX_TURNS), skipped: order.slice(SCENE_MAX_TURNS) };
 }
 
@@ -371,7 +438,7 @@ export function ruleWeights(p: Traits, someoneNear: boolean, heardSomething: boo
 
 /* ---- emotionsim/agents/base.py + simulation/engine.py ---- */
 
-const TEXT_FIELDS = ["action", "speech", "thought", "emotion", "move_to", "helps"];
+const TEXT_FIELDS = ["action", "speech", "thought", "emotion", "move_to", "helps", "plan"];
 
 export interface Reply {
   action: string;
@@ -380,6 +447,7 @@ export interface Reply {
   emotion: string;
   moveTo: string | null;
   helps: string | null;
+  plan: string;
   stress: number;
   ignored: string[];
 }
@@ -413,6 +481,7 @@ export function readReply(source: string, stressBefore: number): { ok: true; rep
       emotion: text("emotion"),
       moveTo: text("move_to") || null,
       helps: text("helps").trim() || null,
+      plan: text("plan"),
       stress: typeof stress === "number" ? stress : stressBefore,
       ignored: Object.keys(raw).filter((key) => key !== "stress_level" && !TEXT_FIELDS.includes(key)),
     },

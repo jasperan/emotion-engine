@@ -47,7 +47,7 @@ export default function BigFiveWidget() {
     <Widget
       tryThis="This is Victor, who starts on the bridge. Take his neuroticism from 8 down to 3: he acts less often, but he holds on to a plan three times as long before giving up."
       sources={["emotionsim/agents/human.py", "emotionsim/agents/personality_mechanics.py"]}
-      note="In grounded mode there is no chance involved: whoever gets a turn acts."
+      note="In grounded mode everybody acts and makes one short plan per turn, so of all this only the first list of sentences applies."
     >
       <div className="grid gap-8 md:grid-cols-[320px_minmax(0,1fr)] md:gap-12">
         <div className="grid gap-3 content-start">
@@ -65,7 +65,7 @@ export default function BigFiveWidget() {
         </div>
 
         <div className="min-w-0">
-          <p className="text-sm text-secondary">Chance of acting when their turn comes</p>
+          <p className="text-sm text-secondary">Chance of acting when their turn comes, older default</p>
           <p className="font-display text-5xl tabular-nums my-2" aria-live="polite">{chance}%</p>
           <div className="h-2 rounded bg-[var(--surface-alt)]">
             <div className="h-2 rounded bg-accent" style={{ width: `${chance}%` }} />
@@ -84,11 +84,13 @@ export default function BigFiveWidget() {
             ))}
           </dl>
 
-          <h3 className="mt-6">What the model is told about them</h3>
+          <h3 className="mt-6">What the model is told about them, in both modes</h3>
           <ul className="grid gap-1 text-sm leading-6 text-secondary">
-            {[...personalityLines(traits), stressLine(traits.stress_level), ...thinkLines(traits), ...planLines(traits)].map((line) => (
-              <li key={line}>{line}</li>
-            ))}
+            {[...personalityLines(traits), stressLine(traits.stress_level)].map((line) => <li key={line}>{line}</li>)}
+          </ul>
+          <h3 className="mt-6">Only in the older default, when they think and plan</h3>
+          <ul className="grid gap-1 text-sm leading-6 text-secondary">
+            {[...thinkLines(traits), ...planLines(traits)].map((line) => <li key={line}>{line}</li>)}
           </ul>
         </div>
       </div>

@@ -1,34 +1,36 @@
 "use client";
 
 import { useId, useState, type ReactNode } from "react";
-import { groundedWord, readReply, resolveMove, stressWord } from "../../lib/engine.ts";
+import { condition, readReply, resolveMove, stressWord } from "../../lib/engine.ts";
 import { NEARBY, PEOPLE, placeName } from "../../lib/riverside.ts";
 import { Check, Widget } from "./parts";
 
 const FROM = "shelter";
 const STRESS_BEFORE = 2;
 
-/* Written for this page, in the shape human.py asks for. */
+/* Written for this page, in the shape grounded.py asks for. */
 const BASE = {
-  action: "She pulls the first aid kit off the shelf and heads for the door.",
+  thought: "Elena cannot climb the stairs alone.",
+  move_to: "rooftop",
+  helps: "Elena" as string | null,
+  action: "Sarah takes Elena's arm and leads her up the stairs.",
   speech: "Bobby, Marcus, is anyone hurt out there?",
-  thought: "If the bridge goes, we lose the hill.",
   emotion: "focused",
-  move_to: "safe hill",
   stress_level: 4,
+  plan: "Come back down for the first aid kit.",
 };
 const EXAMPLES: [string, object][] = [
-  ["Far-off place", BASE],
-  ["Says nothing", { ...BASE, speech: null, move_to: null }],
-  ["Helps Elena", { ...BASE, helps: "Elena", move_to: "rooftop" }],
-  ["Asks for a vote", { ...BASE, move_to: null, call_for_vote: "Evacuate now?" }],
+  ["Helps Elena", BASE],
+  ["Helps Victor", { ...BASE, helps: "Victor", action: "Sarah grabs Victor and pulls him along." }],
+  ["Far-off place", { ...BASE, helps: null, move_to: "safe hill", action: "Sarah runs for the hill." }],
+  ["Asks for a vote", { ...BASE, helps: null, move_to: null, call_for_vote: "Evacuate now?" }],
   ["Stress of 15", { ...BASE, stress_level: 15 }],
 ];
 const pretty = (value: object) => JSON.stringify(value, null, 2);
 
 export default function ReplyWidget() {
   const [source, setSource] = useState(pretty(BASE));
-  const [grounded, setGrounded] = useState(false);
+  const [grounded, setGrounded] = useState(true);
   const id = useId();
   const result = readReply(source, STRESS_BEFORE);
   const rows: [string, ReactNode][] = [];
@@ -38,8 +40,9 @@ export default function ReplyWidget() {
     const move = reply.moveTo ? resolveMove(FROM, reply.moveTo, NEARBY) : null;
     const helped = PEOPLE.find((p) => reply.helps && p.location === FROM && p.n !== 1 && p.name.toLowerCase().includes(reply.helps.toLowerCase()));
     const leaves = move !== null && move.to !== FROM;
+    const at = move?.to ?? FROM; // moves come first, so she speaks where she arrives
     rows.push(
-      ["Speech", reply.speech ? `Heard by ${grounded ? `people at the ${[FROM, ...NEARBY[FROM]].map(placeName).join(", ")}` : "everyone, wherever they are"}` : "Silent"],
+      ["Speech", reply.speech ? `Heard by ${grounded ? `people at the ${[at, ...NEARBY[at]].map(placeName).join(", ")}` : "everyone, wherever they are"}` : "Silent"],
       [
         "Location",
         !reply.moveTo ? "Stays at the shelter"
@@ -48,29 +51,30 @@ export default function ReplyWidget() {
           : move.route.length > 2 ? `Goes to the ${placeName(move.to)}, first stop of ${move.route.map(placeName).join(", ")}`
           : `Goes to the ${placeName(move.to)}`,
       ],
-      ["Stress", `${STRESS_BEFORE} becomes ${reply.stress}, so others see her as ${grounded ? groundedWord(reply.stress) : stressWord(reply.stress)}`],
-      ["Help", !reply.helps ? "Helps nobody"
+      ["Stress", `${STRESS_BEFORE} becomes ${reply.stress}, so others see her as ${grounded ? condition(10, reply.stress) : stressWord(reply.stress)}`],
+      ["Helps", !reply.helps ? "Nobody"
         : !grounded ? "Written to the log, changes nothing"
-        : !helped ? `“${reply.helps}” is not here, so it fails`
+        : !helped ? `“${reply.helps}” is not here, so nothing happens. Sarah is told so next turn`
         : `${helped.short}'s stress goes from ${helped.stress_level} to ${helped.stress_level - 1}, her trust in Sarah from 5 to 6${leaves ? ", and she comes along" : ""}`],
       ["Action", grounded && helped ? `${helped.short} is told what Sarah does for her` : "Recorded. Nobody else is told"],
       ["Thought, emotion", "Recorded. Only you will read them"],
+      ["Plan", !reply.plan ? "None" : grounded ? "Shown back to her on her next turn" : "Not used: here a plan comes from a call of its own"],
       ["Ignored", reply.ignored.length ? reply.ignored.map((key) => <code key={key} className="mr-2">{key}</code>) : "Nothing"],
     );
   }
 
   return (
     <Widget
-      tryThis="Press “Helps Elena”, then switch on grounded mode: the same reply now does something. Or edit the text, invent a field of your own and see where it ends up."
+      tryThis="Press “Helps Victor”: the words say she grabs him, but he is on the bridge, so nothing happens. Or edit the text, invent a field of your own and see where it ends up."
       sources={["emotionsim/agents/base.py", "emotionsim/llm/schemas.py", "emotionsim/simulation/engine.py"]}
-      note="The example reply was written for this page."
+      note="The example replies were written for this page. Untick grounded mode to see what the older default makes of the same text."
     >
       <div className="grid gap-8 md:grid-cols-2 md:gap-12">
         <div className="min-w-0">
           <label htmlFor={id} className="block text-sm text-secondary mb-2">Reply from Dr. Sarah Chen, at the shelter</label>
           <textarea
             id={id}
-            className="field font-mono !text-sm leading-6 h-72"
+            className="field font-mono !text-sm leading-6 h-96"
             spellCheck={false}
             value={source}
             onChange={(e) => setSource(e.target.value)}

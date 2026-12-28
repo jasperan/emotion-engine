@@ -7,9 +7,9 @@ const fraunces = Fraunces({ variable: "--font-fraunces", subsets: ["latin"] });
 const jetbrainsMono = JetBrains_Mono({ variable: "--font-jetbrains", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "Emotion Engine: how the simulation works, by hand",
+  title: "EmotionSim: how the simulation works, by hand",
   description:
-    "Emotion Engine puts a group of language-model characters in a disaster. Work its rules by hand: who gets a turn, how panic spreads, why plans get dropped, how a warning turns into a rumor.",
+    "EmotionSim puts a group of people in a disaster, all played by a language model. Work its rules by hand: what one person can know, who can help whom, what danger costs, how panic spreads.",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

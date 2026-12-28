@@ -6,39 +6,39 @@ import { CAST, PLACES, placeName, type Person } from "../../lib/riverside.ts";
 import DistrictMap from "../DistrictMap";
 import { Check, Widget } from "./parts";
 
-const NOBODY_YET = CAST.map(() => ({ last: 0, turns: 0 }));
+const NOBODY_YET = CAST.map(() => 0);
 
 export default function SceneDirectorWidget() {
   const [people, setPeople] = useState(CAST);
   const [selected, setSelected] = useState(4);
-  const [grounded, setGrounded] = useState(false);
+  const [grounded, setGrounded] = useState(true);
   const [step, setStep] = useState(1);
-  /** Per person: step of their last turn, and how many turns they have had. */
+  /** How many turns each person has had. */
   const [record, setRecord] = useState(NOBODY_YET);
   const mover = people[selected - 1];
 
-  const lastTurn = (p: Person) => record[p.n - 1].last;
+  const turnsTaken = (p: Person) => record[p.n - 1];
   const scenes = PLACES.map((place) => ({
     place,
-    ...sceneTurns(people.filter((p) => p.location === place), grounded ? lastTurn : undefined),
+    ...sceneTurns(people.filter((p) => p.location === place), grounded ? turnsTaken : undefined),
   })).filter((scene) => scene.acting.length > 0);
   const acting = new Set(scenes.flatMap((scene) => scene.acting.map((p) => p.n)));
 
   const restart = () => { setStep(1); setRecord(NOBODY_YET); };
   const nextStep = () => {
-    setRecord(record.map((r, i) => (acting.has(i + 1) ? { last: step, turns: r.turns + 1 } : r)));
+    setRecord(record.map((turns, i) => (acting.has(i + 1) ? turns + 1 : turns)));
     setStep(step + 1);
   };
   const turnsSoFar = (p: Person) => {
-    const { turns } = record[p.n - 1];
+    const turns = turnsTaken(p);
     return <span className="text-muted text-right">{turns === 1 ? "1 turn" : `${turns} turns`}</span>;
   };
 
   return (
     <Widget
-      tryThis="Four people start in the shelter, so one of them (number 9, dashed) gets no turn. Run a few steps: it is always the same one. Then switch on grounded mode and run a few more."
+      tryThis="Four people start in the shelter, and all four act. Now untick grounded mode and run a few steps: number 9, dashed, never gets a turn, and the others have to beat the odds."
       sources={["emotionsim/simulation/scene_director.py", "emotionsim/simulation/scene_processor.py", "emotionsim/agents/human.py"]}
-      note="Percentages assume something has already happened this step. In a run people walk one place at a time; here you can put them anywhere."
+      note="The percentages of the older default assume something has already happened this step. In a run people walk one place at a time; here you can put them anywhere."
     >
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_400px]">
         <div>

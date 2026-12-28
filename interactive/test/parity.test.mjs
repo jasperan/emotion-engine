@@ -9,7 +9,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import * as engine from "../app/lib/engine.ts";
-import { CAST, NEARBY } from "../app/lib/riverside.ts";
+import { CAST, DANGER, NEARBY, PEOPLE, SCENE } from "../app/lib/riverside.ts";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const venv = `${root}.venv/bin/python`;
@@ -40,15 +40,31 @@ test("think, plan, act, reflect", () => {
   }
 });
 
-test("how stress looks in grounded mode", () => {
-  assert.deepEqual(ref.conditions.map((_, i) => engine.groundedWord(i + 1)), ref.conditions);
+test("how people look to each other in grounded mode", () => {
+  assert.deepEqual(ref.conditions.map((row, health) => row.map((_, i) => engine.condition(health, i + 1))), ref.conditions);
 });
 
-test("contagion and who starts a scene", () => {
+test("what a grounded person is told, word for word", () => {
+  for (const c of ref.perceptions) {
+    const people = PEOPLE.map((p, i) => ({ ...p, ...c.people[i] }));
+    const told = engine.situation(
+      people[c.me], people, SCENE, new Set(c.danger), "The water rises.", { from: people[c.speaker], words: "This way!" },
+    );
+    assert.equal(told, c.text);
+  }
+});
+
+test("what a step in danger costs", () => {
+  ref.costs.forEach((costs, grounded) => costs.forEach((cost, hazard) => close(engine.dangerCost(hazard, grounded === 1), cost)));
+});
+
+test("contagion and the order of turns", () => {
   for (const c of ref.contagion) {
     const stress = c.people.map((p) => p.stress_level);
     assert.deepEqual(engine.contagionStep(c.people, stress, c.trust), c.after);
-    assert.equal(c.people.indexOf(engine.sceneTurns(c.people).acting[0]), c.first);
+    const order = (turns) => turns.acting.map((p) => c.people.indexOf(p));
+    assert.deepEqual(order(engine.sceneTurns(c.people)), c.order);
+    assert.deepEqual(order(engine.sceneTurns(c.people, (p) => c.taken[c.people.indexOf(p)])), c.grounded_order);
   }
 });
 
@@ -81,6 +97,7 @@ test("a reply becomes actions, one broadcast and a stress level", () => {
   assert.deepEqual([reply.speech, "broadcast"], [out.message.content, out.message.message_type]);
   assert.equal(reply.stress, out.state_changes.stress_level);
   assert.equal(reply.thought, out.reasoning);
+  assert.equal(reply.plan, out._cinematic.plan);
   assert.deepEqual(reply.ignored, ["propose"]);
   assert.deepEqual(engine.resolveMove("shelter", "the safe hill", NEARBY), {
     to: "street",
@@ -90,6 +107,7 @@ test("a reply becomes actions, one broadcast and a stress level", () => {
 
 test("the Rising Flood cast and map", () => {
   assert.deepEqual(NEARBY, ref.places);
+  assert.deepEqual(DANGER, ref.danger);
   assert.equal(CAST.length, ref.cast.length);
   CAST.forEach((person, i) => {
     const original = ref.cast[i];

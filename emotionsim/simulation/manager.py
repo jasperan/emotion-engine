@@ -253,10 +253,15 @@ class SimulationManager:
     async def _halt(self, run_id: str) -> None:
         """Cancel what the run is doing, between two statements, and wait until it is over"""
         engine, task = self._engines.get(run_id), self._tasks.get(run_id)
-        if engine and task and not task.done():
+        if engine is None or task is None:
+            return
+        while not task.done():
+            # Until Python 3.12, asyncio.wait_for drops a cancellation that comes as it finishes.
+            # Then the flag still prevents another step, and the next round cancels again.
+            engine._stop_requested = True
             async with engine.db.busy:
                 task.cancel()
-                await asyncio.wait({task})
+            await asyncio.wait({task}, timeout=0.5)  # without the lock: the task may need it once more
 
     async def _begin_step(self, db: AsyncSession, run: Run) -> asyncio.Task:
         """Start a single step of a paused run, as a task that stop_run can cancel"""

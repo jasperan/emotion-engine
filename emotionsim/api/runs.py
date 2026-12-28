@@ -4,7 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
 from emotionsim.core.database import get_db
-from emotionsim.models.run import Run
+from emotionsim.models.run import Run, RunStatus
 from emotionsim.auth.deps import TenantScope, ensure_visible, get_tenant
 from emotionsim.models.agent import AgentModel
 from emotionsim.models.step import Step
@@ -105,6 +105,12 @@ async def control_run(
 
     run = await db.get(Run, run_id)
     ensure_visible(run, scope, "Run")
+
+    active = manager.get_engine(run_id) is not None
+    if control.action != "start" and not active and not (
+        control.action == "resume" and run.status == RunStatus.PAUSED
+    ):
+        raise HTTPException(status_code=409, detail=f"Cannot {control.action} a run that is not going on.")
 
     try:
         if control.action == "start":

@@ -104,7 +104,7 @@ class SimulationManager:
 
         # Build config from scenario
         config = {
-            "config": scenario.config,
+            "config": {**scenario.config, "max_steps": run.max_steps},
             "agent_templates": scenario.agent_templates,
             "seed": run.seed,
         }
@@ -139,6 +139,8 @@ class SimulationManager:
             with backend_override(self._run_backends.get(run_id)):
                 task = asyncio.create_task(engine.resume())
             self._tasks[run_id] = task
+        else:  # paused before the server was restarted
+            await self.resume_run_from_db(db, run_id)
 
     async def stop_run(self, run_id: str) -> None:
         """Stop a simulation"""
@@ -198,9 +200,8 @@ class SimulationManager:
                 pass
 
     async def resume_all_active_runs(self, db: AsyncSession) -> int:
-        """Resume all pending or running simulations from database"""
-        # Find runs that were interrupted
-        query = select(Run).where(Run.status.in_([RunStatus.PENDING, RunStatus.RUNNING]))
+        """Resume the runs a restart interrupted. Paused runs and runs nobody started stay as they are."""
+        query = select(Run).where(Run.status == RunStatus.RUNNING)
         result = await db.execute(query)
         runs_to_resume = result.scalars().all()
 
@@ -237,7 +238,7 @@ class SimulationManager:
             # Attach datalake logger if enabled
             self._attach_datalake(run_id, f"resumed-{run_id[:8]}")
 
-            # Start in background if it was previously running or pending
+            # Start in background
             task = asyncio.create_task(engine.start())
             self._tasks[run_id] = task
 

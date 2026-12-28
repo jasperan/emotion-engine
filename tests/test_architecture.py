@@ -19,9 +19,9 @@ LAYERS = {
     "llm": 3, "storage": 3,
     "services": 4, "scenarios": 4,
     "agents": 5, "simulation": 5,
-    "eval": 6, "api": 6,
+    "eval": 6, "api": 6, "lab": 6,
 }
-ROOT_LAYER = 7  # emotionsim/cli.py, main.py, cli_monitor.py: entry points on top
+ROOT_LAYER = 7  # emotionsim/cli.py, main.py: entry points on top
 
 
 def _parse_all() -> list[tuple[Path, ast.Module]]:
@@ -74,7 +74,7 @@ def test_layers_only_import_downward():
         source_layer = LAYERS.get(source_pkg, ROOT_LAYER) if source_pkg else ROOT_LAYER
         for lineno, module in _imported_modules(path, tree):
             parts = module.split(".")
-            if parts[0] != "emotionsim" or len(parts) == 1:
+            if parts[0] != "emotionsim" or len(parts) == 1 or parts[1] == "__version__":
                 continue
             target_pkg = parts[1] if parts[1] in LAYERS else None
             if target_pkg is not None and target_pkg == source_pkg:

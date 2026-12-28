@@ -314,7 +314,7 @@ def detect_database_url(preferred: str | None = None, timeout: float = 1.0) -> s
     if probe_oracle(settings, timeout=timeout):
         return settings.database_url
 
-    logger.warning(
+    logger.info(
         "Runtime detect: Oracle %s:%s unreachable/unusable; falling back to SQLite (%s).",
         settings.oracle_db_host,
         settings.oracle_db_port,

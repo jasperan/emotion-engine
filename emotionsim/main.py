@@ -5,6 +5,7 @@ from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.base import BaseHTTPMiddleware
 
+from emotionsim import __version__
 from emotionsim.core.config import get_settings
 from emotionsim.api.routes import router as api_router
 
@@ -63,7 +64,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title=settings.app_name,
     description="Multi-Agent Simulation System inspired by The Great Flood",
-    version="0.1.0",
+    version=__version__,
     lifespan=lifespan,
 )
 

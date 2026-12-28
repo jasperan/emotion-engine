@@ -1,6 +1,7 @@
 """API route aggregation"""
 from fastapi import APIRouter
 
+from emotionsim import __version__
 from emotionsim.api.scenarios import router as scenarios_router
 from emotionsim.api.runs import router as runs_router
 from emotionsim.api.auth import router as auth_router
@@ -30,7 +31,7 @@ router.include_router(report_router)
 @router.get("/")
 async def root():
     """API root endpoint"""
-    return {"message": "EmotionSim API", "version": "0.1.0"}
+    return {"message": "EmotionSim API", "version": __version__}
 
 
 @router.get("/health/llm")

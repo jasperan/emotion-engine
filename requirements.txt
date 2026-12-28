@@ -4,8 +4,9 @@ uvicorn[standard]
 websockets
 python-multipart
 
-# Database (Oracle DB 26ai Free)
-sqlalchemy
+# Database (Oracle, or a local SQLite file)
+sqlalchemy[asyncio]>=2.0
+aiosqlite
 oracledb
 
 # Pydantic
@@ -17,9 +18,7 @@ httpx
 openai
 
 # Async utilities
-asyncio-throttle
 aiohttp
-aiosqlite
 
 # Testing
 pytest

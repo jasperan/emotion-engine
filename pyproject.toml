@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "emotionsim"
-version = "0.1.0"
-description = "Multi-agent simulation engine for studying emergent cooperative behaviors in AI agent swarms."
+version = "0.2.0"
+description = "Put a group of LLM-driven people in a disaster, watch who does what, change one thing, run it again and compare."
 readme = "README.md"
 requires-python = ">=3.11"
 license = { file = "LICENSE" }
@@ -38,13 +38,13 @@ dependencies = [
     "uvicorn[standard]",
     "websockets",
     "python-multipart",
-    "sqlalchemy",
+    "sqlalchemy[asyncio]>=2.0",
+    "aiosqlite",
     "oracledb",
     "pydantic",
     "pydantic-settings",
     "httpx",
     "openai",
-    "asyncio-throttle",
     "python-dotenv",
     "click",
     "rich",
@@ -60,13 +60,13 @@ dev = [
     "mypy",
     "build",
     "twine",
-    "aiosqlite",
 ]
 
 [project.urls]
 Homepage = "https://github.com/jasperan/emotion-engine"
 Repository = "https://github.com/jasperan/emotion-engine"
 Issues = "https://github.com/jasperan/emotion-engine/issues"
+Changelog = "https://github.com/jasperan/emotion-engine/blob/main/CHANGELOG.md"
 
 [project.scripts]
 emotionsim = "emotionsim.cli:main"
@@ -75,6 +75,9 @@ emotionsim = "emotionsim.cli:main"
 where = ["."]
 include = ["emotionsim*"]
 exclude = ["tests*", "backend*", "frontend*", "tui*", "datalake*", "docs*"]
+
+[tool.setuptools.package-data]
+"emotionsim.lab" = ["replay.html", "recordings/*.json"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

@@ -516,10 +516,8 @@ Your inventory: {inv_str}
         if self.background:
             return await self._background_tick(world_state, messages, current_step=world_state.get("current_step", 0))
 
-        from emotionsim.core.config import get_settings
-
         grounded_view: str | None = None
-        if get_settings().grounded_agents_enabled is True:
+        if grounded.enabled(self):
             grounded_view = grounded.situation(self, world_state, messages)
 
         self._maybe_init_emotion_dimensions()

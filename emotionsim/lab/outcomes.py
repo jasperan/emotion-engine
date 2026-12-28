@@ -1,16 +1,23 @@
 """What happened to people in a run.
 
-Computed only from recorded positions, health, stress and help that took place. No model
-judges anything here, so anybody can check a number against the recording.
+Counted from recorded positions, health, stress and help that took place, so anybody can check
+a number against the recording. Which places are in danger is the environment model's decision.
 """
 from __future__ import annotations
 
-from statistics import mean
+from math import sqrt
+from statistics import mean, stdev
 from typing import Any
 
 
-def outcomes(recording: dict[str, Any]) -> dict[str, Any]:
-    steps, cast = recording["steps"], recording["people"]
+def outcomes(recording: dict[str, Any], among: set[str] | None = None) -> dict[str, Any]:
+    """Outcomes of the people named in *among*, or of everybody.
+
+    Two runs with a different cast are only comparable over the people who are in both.
+    """
+    steps = recording["steps"]
+    cast = [p for p in recording["people"] if among is None or p["name"] in among]
+    counted = {p["name"] for p in cast}
     in_danger = {p["name"] for p in recording["places"] if p["danger"]}
     where = {p["name"]: p["starts_at"] for p in cast}
     started_safe = sum(at not in in_danger for at in where.values())
@@ -20,9 +27,11 @@ def outcomes(recording: dict[str, Any]) -> dict[str, Any]:
     spoke: set[str] = set()
     for step in steps:
         for turn in step["turns"]:
+            if turn["who"] not in counted:
+                continue
             if turn["said"]:
                 spoke.add(turn["who"])
-            if turn["helped"]:
+            if turn["helped"] in counted:
                 helped.append({
                     "step": step["step"], "who": turn["who"], "whom": turn["helped"],
                     "led_from": turn["from"] if turn["led"] else None,
@@ -34,11 +43,12 @@ def outcomes(recording: dict[str, Any]) -> dict[str, Any]:
                 })
         in_danger = set(step["danger"])
 
-    end = steps[-1]["people"] if steps else {
-        p["name"]: {"at": p["starts_at"], "health": p["health"], "stress": p["stress"]} for p in cast
+    everybody = steps[-1]["people"] if steps else {
+        p["name"]: {"at": p["starts_at"], "health": p["health"], "stress": p["stress"]} for p in recording["people"]
     }
+    end = {name: state for name, state in everybody.items() if name in counted}
     company: dict[str, int] = {}
-    for state in end.values():
+    for state in everybody.values():
         company[state["at"]] = company.get(state["at"], 0) + 1
     return {
         "people": len(end),
@@ -77,10 +87,26 @@ def rows(columns: list[list[dict[str, Any]]]) -> list[tuple[str, list[str]]]:
 
     table = [(label, [cell(runs, count) for runs in columns]) for label, count in ROWS]
     label, safe = table[0]
-    # Without a share, 5.6 of 8 and 5 of 7 look different; they are 70% and 71%.
-    table[0] = (label, [
-        f"{n} of {cell(runs, lambda o: o['people'])}"
-        f" ({sum(o['out_of_danger_end'] for o in runs) / sum(o['people'] for o in runs):.0%})"
-        for n, runs in zip(safe, columns)
-    ])
+    table[0] = (label, [f"{n} of {cell(runs, lambda o: o['people'])}" for n, runs in zip(safe, columns)])
     return table
+
+
+#: Two-sided 95% points of Student's t for 1 to 30 degrees of freedom.
+_T95 = (
+    12.71, 4.30, 3.18, 2.78, 2.57, 2.45, 2.36, 2.31, 2.26, 2.23, 2.20, 2.18, 2.16, 2.14, 2.13,
+    2.12, 2.11, 2.10, 2.09, 2.09, 2.08, 2.07, 2.07, 2.06, 2.06, 2.06, 2.05, 2.05, 2.05, 2.04,
+)
+
+
+def paired_difference(before: list[float], after: list[float]) -> tuple[float, float, float]:
+    """(mean change, low, high): the 95% interval of the mean difference between paired runs."""
+    changes = [b - a for a, b in zip(before, after, strict=True)]
+    middle = mean(changes)
+    n = len(changes)
+    margin = _T95[min(n - 1, 30) - 1] * stdev(changes) / sqrt(n)
+    return middle, middle - margin, middle + margin
+
+
+def differences(before: list[dict[str, Any]], after: list[dict[str, Any]]) -> list[tuple[float, float, float]]:
+    """One paired difference per row of ``ROWS``."""
+    return [paired_difference([count(o) for o in before], [count(o) for o in after]) for _, count in ROWS]

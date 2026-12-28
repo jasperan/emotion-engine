@@ -15,6 +15,9 @@ from emotionsim.acp.message import AgentIdentity, PersonalityProfile
 class Agent(ABC):
     """Base class for all agents in the simulation"""
 
+    #: Set by the engine for its run; None means the setting decides (see grounded.enabled).
+    grounded: bool | None = None
+
     def __init__(
         self,
         agent_id: str | None = None,

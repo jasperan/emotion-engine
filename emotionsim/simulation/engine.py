@@ -62,18 +62,6 @@ def normalize_item_name(item: Any) -> str:
     return name if name is not None else item
 
 
-def _bounded_effect(params: dict[str, Any]) -> dict[str, float]:
-    """Keep what the environment may do to one person in one step within limits."""
-    limits = {"health_delta": 2.0, "stress_delta": 3.0}
-    bounded = {}
-    for key, limit in limits.items():
-        try:
-            bounded[key] = max(-limit, min(limit, float(params[key])))
-        except (KeyError, TypeError, ValueError):
-            continue
-    return bounded
-
-
 class SimulationState(str, Enum):
     """Current state of the simulation engine"""
     IDLE = "idle"
@@ -170,6 +158,10 @@ class SimulationEngine:
         self._led_by: dict[str, str] = {}  # helper_id -> person who follows them this step
         self._helped_by: dict[str, str] = {}  # helped_id -> last person who helped them this step
         self._moved: set[str] = set()  # people who changed place this step: one move each
+
+        # {(step, environment's name): its answer}. Kept when set to a dict, and used instead of
+        # asking the model where a step is already in it: two runs can share one disaster.
+        self.disaster: dict[tuple[int, str], Any] | None = None
 
         # Ask the model for a written evaluation when the run ends
         self.evaluate_on_completion = True
@@ -495,6 +487,9 @@ class SimulationEngine:
         self.world_state.update(world_config.get("initial_state", {}))
         self.world_state["objects"] = world_config.get("objects", {})
 
+        if scenario_config.get("grounded") is not None:
+            self.grounded = scenario_config["grounded"] is True
+
         # Initialize seed if provided
         seed = scenario_config.get("seed")
         self._run_seed = seed
@@ -506,6 +501,7 @@ class SimulationEngine:
         agent_templates = scenario_config.get("agent_templates", [])
         for template in agent_templates:
             agent = self._create_agent(template)
+            agent.grounded = self.grounded
             self._register_agent(agent)
             self.message_bus.register_agent(agent.id, agent.name)
             self.acp_registry.register(agent.get_acp_identity())
@@ -1340,11 +1336,17 @@ class SimulationEngine:
 
             messages = self.message_bus.get_messages(agent_id)
 
-            with self._seeded_turn(agent):
-                response = await self.supervisor.supervised_tick(
-                    agent, self.world_state.copy(), messages,
-                    step_actions, step_messages, step_events,
-                )
+            known = (self.disaster or {}).get((self.current_step, agent.name))
+            if known is not None:
+                response = known
+            else:
+                with self._seeded_turn(agent):
+                    response = await self.supervisor.supervised_tick(
+                        agent, self.world_state.copy(), messages,
+                        step_actions, step_messages, step_events,
+                    )
+                if self.disaster is not None:
+                    self.disaster[self.current_step, agent.name] = response
             agent.last_reasoning = response.reasoning or None
 
             for action in response.actions:
@@ -1361,8 +1363,6 @@ class SimulationEngine:
                         for evt in action.parameters["events"]:
                             step_events.append(evt)
                             self.diff_tracker.record_event(evt)
-                elif action.action_type == "affect_agent" and self.grounded:
-                    self._apply_agent_effect(action.target, _bounded_effect(action.parameters))
 
             if response.message:
                 msg = response.message

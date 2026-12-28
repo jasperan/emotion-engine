@@ -376,7 +376,7 @@ def whatif(scenario: str, without: str | None, assignment: str | None, steps: in
 async def _whatif(name: str, without: str | None, assignment: str | None, steps: int, seeds: range, out: Path) -> None:
     from emotionsim.lab import cast, recording
     from emotionsim.lab.outcomes import outcomes
-    from emotionsim.lab.playback import show_comparison
+    from emotionsim.lab.playback import show_pairs
     from emotionsim.lab.runner import RunFailed, simulate
 
     original = cast.distinct_people(cast.builtin_scenario(name))
@@ -384,8 +384,11 @@ async def _whatif(name: str, without: str | None, assignment: str | None, steps:
     console.print(f"[bold]{original['name']}[/bold], {len(cast.people(original))} people, {steps} steps. Changed: {change}")
     chosen = await choose_model()
 
+    both = {p["name"] for p in cast.people(original)} & {p["name"] for p in cast.people(changed)}
+    files = {"as written": "as-written", "changed": _slug(change)}
     groups: dict[str, list[dict[str, Any]]] = {"as written": [], "changed": []}
     for seed in seeds:
+        disaster: dict[tuple[int, str], Any] = {}  # the second run gets the disaster of the first
         for group, scenario in (("as written", original), ("changed", changed)):
             with console.status(f"seed {seed}, {group}") as status:
                 def progress(kind: str, data: dict[str, Any], seed: int = seed, group: str = group) -> None:
@@ -393,25 +396,19 @@ async def _whatif(name: str, without: str | None, assignment: str | None, steps:
                         status.update(f"seed {seed}, {group}: step {data['step']} of {steps}")
 
                 try:
-                    data = await simulate(scenario, seed, steps, change if group == "changed" else None, progress)
+                    data = await simulate(
+                        scenario, seed, steps, change if group == "changed" else None, progress, disaster,
+                    )
                 except RunFailed as exc:
                     raise Failure(str(exc)) from exc
-            path = recording.save(data, out / f"{_slug(original['name'])}-seed{seed}-{_slug(group)}.json")
-            groups[group].append(outcomes(data))
+            path = recording.save(data, out / f"{_slug(original['name'])}-seed{seed}-{files[group]}.json")
+            groups[group].append(outcomes(data, both))
             console.print(f"  seed {seed} {group:<11} [dim]{path}[/dim]")
 
-    console.print()
-    for seed, before, after in zip(seeds, groups["as written"], groups["changed"]):
-        show_comparison(console, [f"seed {seed}", "changed"], [[before], [after]])
-        console.print()
-    if len(seeds) > 1:
-        console.print("[bold]average[/bold]")
-        show_comparison(console, ["as written", "changed"], [groups["as written"], groups["changed"]])
-        console.print()
+    console.print(f"\nCounted over the {len(both)} people who are in both runs. Both runs of a pair have the same disaster.\n")
+    show_pairs(console, seeds, groups["as written"], groups["changed"])
     if chosen["backend"] == "stub":
         console.print("[yellow]These runs used the offline stub: nobody made a decision, so the numbers say nothing about behaviour.[/yellow]")
-    elif len(seeds) < 5:
-        console.print("[dim]A few seeds show what can happen, not what usually happens. Use more --seeds before concluding anything.[/dim]")
 
 
 def _slug(text: str) -> str:

@@ -122,10 +122,8 @@ Recent Agent Actions:
             content = msg.get("content", "")
             context += f"- {sender}: {content}\n"
 
-        from emotionsim.core.config import get_settings
-
         third = "Are any locations becoming inaccessible or newly accessible?"
-        if get_settings().grounded_agents_enabled is True:
+        if grounded.enabled(self):
             third = "Which places are in danger now?"
             context += f"""
 People:
@@ -134,8 +132,7 @@ People:
 Places in danger: {', '.join(n for n, p in locations.items() if p.get('hazard_affected')) or 'none'}
 
 Rules: use only the place names and people listed above. The hazard level moves by at most 2 per
-step. An "affect_agent" action needs a cause in that person's place; use "health_delta" (-2 to 2)
-and "stress_delta" (-3 to 3) only. Narrate what changed in at most two short sentences: what people
+step. Use "environment_update" only: what a place does to people follows from its danger. Narrate what changed in at most two short sentences: what people
 there would see and hear. Name no one, and never call them agents.
 "affected_locations" is the only list of places that is read, so add no other keys. Put every place
 that is in danger now in it. When your story says that a place floods, burns, breaks or is lost, that

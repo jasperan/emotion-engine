@@ -34,8 +34,17 @@ Rules:
 - "action" shows the decision you made in "move_to" and "helps", nothing else.
 - People in the next place hear you if you shout. Nobody further away does.
 - Say something new, or nothing at all. Do not repeat what was already said.
-- Leaving a place that is out of danger puts you at risk. Do it only for a reason this person would have.
+- Going to a place that is in danger costs you health. Do it only for a reason this person would have.
 - Do one thing, now. Act the way this person would, not the way a hero would."""
+
+
+def enabled(agent: Any) -> bool:
+    """Whether *agent* is in a grounded run: the run decides, the setting is the default."""
+    if agent.grounded is None:
+        from emotionsim.core.config import get_settings
+
+        return get_settings().grounded_agents_enabled is True
+    return agent.grounded
 
 
 def place_label(name: str) -> str:

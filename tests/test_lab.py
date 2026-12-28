@@ -11,7 +11,7 @@ from click.testing import CliRunner
 from emotionsim import cli as cli_module
 from emotionsim.lab import cast, page, recording
 from emotionsim.lab.layout import _crossings, place_positions
-from emotionsim.lab.outcomes import outcomes, rows
+from emotionsim.lab.outcomes import outcomes, paired_difference, rows
 from emotionsim.lab.runner import simulate
 from emotionsim.scenarios.defaults import DEFAULT_SCENARIOS
 
@@ -131,7 +131,7 @@ def test_outcomes_count_what_the_recording_shows():
 def test_a_column_of_several_runs_shows_their_average():
     base = {"people": 8, "health_end": 6.0, "stress_end": 5.0, "help": [], "went_into_danger": [], "alone_at_end": []}
     table = dict(rows([[{**base, "out_of_danger_end": 4}, {**base, "out_of_danger_end": 7}]]))
-    assert table["out of danger at the end"] == ["5.5 of 8 (69%)"]
+    assert table["out of danger at the end"] == ["5.5 of 8"]
 
 
 @pytest.mark.parametrize("content,reason", [
@@ -156,6 +156,12 @@ def test_every_builtin_map_fits_and_stays_readable(name):
 
 
 # ── whole path ──────────────────────────────────────────────────────────────
+
+
+def test_paired_difference_is_the_textbook_interval():
+    # changes 1, 2, 3: mean 2, standard error 1/sqrt(3), t(2) = 4.30
+    assert paired_difference([0, 0, 0], [1, 2, 3]) == pytest.approx((2, 2 - 4.30 / 3**0.5, 2 + 4.30 / 3**0.5))
+
 
 @pytest.fixture
 def stub(monkeypatch):
@@ -206,7 +212,17 @@ def test_whatif_writes_both_runs_and_compares_them(stub, tmp_path, monkeypatch):
     done = CliRunner().invoke(cli_module.cli, ["whatif", "--without", "Bobby", "--steps", "1", "--seeds", "2"])
     assert done.exit_code == 0, done.output
     assert len(list((tmp_path / "runs").glob("*.json"))) == 4
-    assert "5 of 7" in done.output and "say nothing about behaviour" in done.output
+    assert (tmp_path / "runs" / "rising-flood-seed2-without-robert-bobby-williams.json").exists()
+    assert "say nothing about behaviour" in done.output
+
+
+@pytest.mark.parametrize("name", ["Bobby", "Sarah"])  # one starts in danger, the other does not
+def test_removing_somebody_where_nobody_acts_changes_nothing(stub, tmp_path, name):
+    """The missing person must not count on one side only."""
+    args = ["whatif", "--without", name, "--steps", "2", "--seeds", "2", "--out", str(tmp_path)]
+    output = CliRunner().invoke(cli_module.cli, args).output
+    # Six rows; the seventh, people left alone, may really change when a neighbour is gone.
+    assert output.count("+0, +0 to +0") >= 6, output
 
 
 @pytest.mark.parametrize("args", [[], ["--without", "Bobby", "--set", "Victor.neuroticism=2"]])

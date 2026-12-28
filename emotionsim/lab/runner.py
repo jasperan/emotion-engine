@@ -7,7 +7,6 @@ import uuid
 from collections.abc import Callable
 from typing import Any
 
-from emotionsim.core.config import get_settings
 from emotionsim.lab.recording import Recorder
 
 
@@ -21,8 +20,12 @@ async def simulate(
     steps: int,
     change: str | None = None,
     on_event: Callable[[str, dict[str, Any]], None] | None = None,
+    disaster: dict[tuple[int, str], Any] | None = None,
 ) -> dict[str, Any]:
-    """Grounded run of *scenario* in a throwaway in-memory database."""
+    """Grounded run of *scenario* in a throwaway in-memory database.
+
+    Runs given the same *disaster* dict share it: the first one fills it, the others replay it.
+    """
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
     from emotionsim.core.database import Base
@@ -30,7 +33,6 @@ async def simulate(
     from emotionsim.llm.router import LLMRouter
     from emotionsim.simulation.engine import SimulationEngine
 
-    get_settings().grounded_agents_enabled = True
     scenario = copy.deepcopy(scenario)  # the engine edits places in the config it is given
     backend = detect_llm_backend()
     client = LLMRouter.get_client()
@@ -53,10 +55,12 @@ async def simulate(
             engine = SimulationEngine(run_id=str(uuid.uuid4()), db_session=db, on_event=handle)
             # Nobody reads the model-written evaluation of a lab run: skip its cost.
             engine.evaluate_on_completion = False
+            engine.disaster = disaster
             await engine.initialize({
                 "config": {**scenario["config"], "max_steps": steps},
                 "agent_templates": scenario["agent_templates"],
                 "seed": seed,
+                "grounded": True,
                 "description": scenario["description"],
             })
             started = time.monotonic()

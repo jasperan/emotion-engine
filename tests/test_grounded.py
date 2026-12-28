@@ -5,11 +5,13 @@ import json
 
 import pytest
 
+from emotionsim.agents.environment import EnvironmentAgent
 from emotionsim.agents.grounded import spoken_words
 from emotionsim.core.config import Settings, get_settings
 from emotionsim.llm import base as llm_base
 from emotionsim.llm.base import LLMResponse
 from emotionsim.llm.router import LLMRouter
+from emotionsim.schemas.agent import AgentAction, AgentMessage, AgentResponse
 from emotionsim.simulation.engine import SimulationEngine
 
 
@@ -190,3 +192,33 @@ async def test_an_unknown_place_from_the_environment_does_not_join_the_map(db_se
 ])
 def test_only_the_spoken_words_are_kept(written, words):
     assert spoken_words(written) == words
+
+
+@pytest.mark.asyncio
+async def test_two_runs_can_share_one_disaster(grounded, monkeypatch):
+    """The second run gets the first one's hazard, places in danger and narration, without a model call."""
+    asked = []
+
+    async def tick(self, *args, **kwargs):
+        asked.append(self.name)
+        return AgentResponse(
+            actions=[AgentAction(action_type="environment_update", parameters={"hazard_level": 6, "affected_locations": ["safe_hill"]})],
+            message=AgentMessage(content="The hill floods.", to_target="broadcast"),
+        )
+
+    monkeypatch.setattr(EnvironmentAgent, "tick", tick)
+    disaster = {}
+    init = SimulationEngine.__init__
+
+    def with_disaster(self, *args, **kwargs):
+        init(self, *args, **kwargs)
+        self.disaster = disaster
+
+    monkeypatch.setattr(SimulationEngine, "__init__", with_disaster)
+    environment = {"role": "environment", "name": "Water", "environment_type": "flood"}
+    first, _, _ = await grounded({}, [environment, _person("Ada Lovelace", "bridge")])
+    second, client, _ = await grounded({}, [environment, _person("Bo Ek", "bridge")], seed=8)
+    assert asked == ["Water"]
+    assert first.world_state["hazard_level"] == second.world_state["hazard_level"] == 6
+    assert second.world_state["locations"]["safe_hill"]["hazard_affected"]
+    assert "The hill floods." in client.acts[0][1]

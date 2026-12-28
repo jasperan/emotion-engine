@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Sequence
 from typing import Any
 
 from rich.console import Console
@@ -9,7 +10,7 @@ from rich.markup import escape
 from rich.padding import Padding
 from rich.table import Table
 
-from emotionsim.lab.outcomes import outcomes, rows
+from emotionsim.lab.outcomes import ROWS, differences, outcomes, rows
 
 PLACE, DANGER, SAFE, PERSON, QUIET = "bold", "#e07a5f", "#8fb39a", "bold #dfae87", "grey58"
 
@@ -108,22 +109,56 @@ def show_step(console: Console, recording: dict[str, Any], step: dict[str, Any],
 def show_outcome(console: Console, recording: dict[str, Any]) -> None:
     result = outcomes(recording)
     console.rule("[bold]how it ended[/bold]", style=QUIET, align="left")
-    show_comparison(console, [""], [[result]])
+    show_outcomes(console, result)
     for entry in result["help"]:
         led = f", and led them from the {label(entry['led_from'])} to the {label(entry['led_to'])}" if entry["led_to"] else ""
         console.print(f"  [{QUIET}]step {entry['step']}[/{QUIET}] {escape(entry['who'])} helped {escape(entry['whom'])}{led}")
     console.print()
 
 
-def show_comparison(console: Console, columns: list[str], results: list[list[dict[str, Any]]]) -> None:
-    """Outcomes side by side, one column per run or group of runs."""
-    table = Table(box=None, padding=(0, 2, 0, 2), show_header=any(columns))
-    table.add_column("")
-    for column in columns:
-        table.add_column(column, justify="right")
-    for name, values in rows(results):
-        table.add_row(name, *(f"[bold]{v}[/bold]" for v in values))
+def show_outcomes(console: Console, result: dict[str, Any]) -> None:
+    table = Table(box=None, padding=(0, 2, 0, 2), show_header=False)
+    for name, (value,) in rows([[result]]):
+        table.add_row(name, f"[bold]{value}[/bold]")
     console.print(table)
+
+
+def show_pairs(console: Console, seeds: Sequence[int], before: list[dict[str, Any]], after: list[dict[str, Any]]) -> None:
+    """Pairs of runs that differ in one thing: each pair, then the average, then what it allows to say."""
+    table = Table(box=None, padding=(0, 2, 0, 2))
+    table.add_column("out of danger at the end")
+    for column in ("as written", "changed"):
+        table.add_column(column, justify="right")
+    for seed, a, b in zip(seeds, before, after, strict=True):
+        table.add_row(f"seed {seed}", *(f"[bold]{o['out_of_danger_end']} of {o['people']}[/bold]" for o in (a, b)))
+    console.print(table)
+    console.print()
+
+    several = len(before) > 1
+    table = Table(box=None, padding=(0, 2, 0, 2))
+    table.add_column(f"average of {len(before)} seeds" if several else "")
+    for column in ("as written", "changed"):
+        table.add_column(column, justify="right")
+    if several:
+        table.add_column("difference, 95% interval")
+    spread = differences(before, after) if several else [None] * len(ROWS)
+    for (name, values), change in zip(rows([before, after]), spread):
+        cells = [f"[bold]{v}[/bold]" for v in values]
+        if change:
+            middle, low, high = (round(v, 1) + 0.0 for v in change)
+            cells.append(f"{middle:+g}, {low:+g} to {high:+g}")
+        table.add_row(name, *cells)
+    console.print(table)
+    console.print()
+
+    if not several:
+        console.print(f"[{QUIET}]One pair shows what can happen, not what usually happens. Use more --seeds.[/{QUIET}]")
+        return
+    middle, low, high = spread[0]
+    if low <= 0 <= high:
+        console.print(f"These {len(before)} pairs cannot tell whether the change keeps more or fewer people out of danger.")
+    else:
+        console.print(f"In these {len(before)} pairs the change leaves {'more' if middle > 0 else 'fewer'} people out of danger.")
 
 
 class LiveView:

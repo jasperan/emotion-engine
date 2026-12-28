@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import sys
 from pathlib import Path
@@ -90,3 +91,17 @@ async def test_the_viewer_shows_the_newest_run_and_then_the_next(root):
     viewer._last_token_poll = 0
     viewer._poll_tokens()
     assert (viewer.log_dir.name, list(viewer.panes)) == ("second", ["agent_bo"])
+
+
+@pytest.mark.asyncio
+async def test_a_run_with_many_people_keeps_few_files_open_and_loses_no_line(root, monkeypatch):
+    monkeypatch.setattr(run_logs.RunLog, "MAX_OPEN_FILES", 4)
+    run_logs.open_run_log("one")
+    tokens = TokenLogger()
+    for turn in ("Hel", "lo"):
+        for person in range(10):
+            await tokens.log_token(str(person), f"Person {person}", turn)
+    assert len(run_logs._current.get()._files) == 4
+    for person in range(10):  # readable while the run goes on
+        text = (root / "one" / f"agent_person_{person}.jsonl").read_text(encoding="utf-8")
+        assert [json.loads(line)["t"] for line in text.splitlines()] == ["Hel", "lo"]

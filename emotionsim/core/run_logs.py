@@ -10,17 +10,46 @@ import logging
 import os
 import re
 import sys
+from collections import OrderedDict
+from contextlib import suppress
 from contextvars import ContextVar
 from pathlib import Path
+from typing import IO
 
 logger = logging.getLogger(__name__)
 
 
 class RunLog:
-    """The log folder of one run; ``folder`` is None once writing to it failed."""
+    """The log folder of one run; ``folder`` is None once writing to it failed.
+
+    Files stay open between lines, because the token log gets one line per streamed token.
+    They close when the run's tasks are gone and nothing refers to this object any more.
+    """
+
+    #: The least recently written file is closed when a run has more than this many.
+    MAX_OPEN_FILES = 128
 
     def __init__(self, folder: Path | None) -> None:
         self.folder = folder
+        self._files: OrderedDict[str, IO[str]] = OrderedDict()
+
+    def write(self, filename: str, line: str) -> None:
+        """Add a line and flush it, so that a viewer sees it at once."""
+        fh = self._files.get(filename)
+        if fh is None:
+            if len(self._files) >= self.MAX_OPEN_FILES:
+                self._files.popitem(last=False)[1].close()
+            fh = self._files[filename] = (self.folder / filename).open("a", encoding="utf-8")
+        self._files.move_to_end(filename)
+        fh.write(line + "\n")
+        fh.flush()
+
+    def close(self) -> None:
+        while self._files:
+            with suppress(OSError):  # closing flushes, which fails on a full disk
+                self._files.popitem()[1].close()
+
+    __del__ = close
 
 
 _current: ContextVar[RunLog | None] = ContextVar("run_log", default=None)
@@ -66,9 +95,9 @@ def append(filename: str, line: str) -> None:
     if log is None or log.folder is None:
         return
     try:
-        with (log.folder / filename).open("a", encoding="utf-8") as fh:
-            fh.write(line + "\n")
+        log.write(filename, line)
     except OSError as exc:
+        log.close()
         _warn_once(log.folder, exc)
         log.folder = None
 

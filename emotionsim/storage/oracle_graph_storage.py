@@ -6,8 +6,10 @@ and episodic agent memory backed by Oracle DB (or any SQLAlchemy-compatible stor
 
 from __future__ import annotations
 
+import array
 import logging
 import math
+import operator
 import uuid
 from typing import Optional
 
@@ -30,6 +32,11 @@ logger = logging.getLogger(__name__)
 VECTOR_WEIGHT = 0.7
 KEYWORD_WEIGHT = 0.3
 
+# math.sumprod (3.12+) does the dot product in C; fall back for 3.11.
+_sumprod = getattr(math, "sumprod", None) or (
+    lambda a, b: sum(map(operator.mul, a, b))
+)
+
 
 def _cosine_similarity(a: list[float], b: list[float]) -> float:
     """Compute cosine similarity between two float vectors.
@@ -39,9 +46,9 @@ def _cosine_similarity(a: list[float], b: list[float]) -> float:
     if not a or not b or len(a) != len(b):
         return 0.0
 
-    dot = sum(x * y for x, y in zip(a, b))
-    norm_a = math.sqrt(sum(x * x for x in a))
-    norm_b = math.sqrt(sum(x * x for x in b))
+    dot = _sumprod(a, b)
+    norm_a = math.sqrt(_sumprod(a, a))
+    norm_b = math.sqrt(_sumprod(b, b))
 
     if norm_a == 0.0 or norm_b == 0.0:
         return 0.0
@@ -68,6 +75,13 @@ class OracleGraphStorage(GraphStorage):
     Supports hybrid vector + keyword search with configurable weights.
     """
 
+    #: Decoded memory embeddings cached per storage instance (memory rows are
+    #: append-only, so an id's embedding never changes). Past this many
+    #: entries the cache is dropped rather than growing without bound.
+    MAX_CACHED_EMBEDDINGS = 50_000
+    #: Oracle rejects IN lists longer than 1000 expressions (ORA-01795).
+    ID_BATCH_SIZE = 500
+
     def __init__(
         self,
         session: AsyncSession,
@@ -75,6 +89,8 @@ class OracleGraphStorage(GraphStorage):
     ) -> None:
         self.session = session
         self.embedding_service = embedding_service
+        # memory_id -> (vector as array('d'), L2 norm)
+        self._embedding_cache: dict[str, tuple[array.array, float]] = {}
 
     async def _auto_embed(self, text: str) -> list[float]:
         """Embed text if an embedding service is available, otherwise return empty.
@@ -396,6 +412,44 @@ class OracleGraphStorage(GraphStorage):
 
         return memory_id
 
+    async def _vectors_for(
+        self, memory_ids: list[str]
+    ) -> dict[str, tuple[array.array, float]]:
+        """Return decoded (vector, norm) for *memory_ids*, caching misses.
+
+        Fetching and JSON-decoding the embedding CLOB dominated recall (each
+        recall re-read every stored vector). Memory rows are append-only, so
+        decoded vectors are cached by memory_id for the life of this storage
+        instance; only ids not yet cached are loaded.
+        """
+        missing = [mid for mid in memory_ids if mid not in self._embedding_cache]
+        if missing:
+            if len(self._embedding_cache) + len(missing) > self.MAX_CACHED_EMBEDDINGS:
+                self._embedding_cache.clear()
+            for start in range(0, len(missing), self.ID_BATCH_SIZE):
+                batch = missing[start : start + self.ID_BATCH_SIZE]
+                result = await self.session.execute(
+                    select(
+                        MemoryNodeModel.memory_id, MemoryNodeModel.embedding_json
+                    ).where(MemoryNodeModel.memory_id.in_(batch))
+                )
+                for memory_id, embedding in result.all():
+                    if not embedding:
+                        continue
+                    try:
+                        vec = array.array("d", embedding)
+                    except (TypeError, ValueError):
+                        continue
+                    self._embedding_cache[memory_id] = (
+                        vec,
+                        math.sqrt(_sumprod(vec, vec)),
+                    )
+        return {
+            mid: self._embedding_cache[mid]
+            for mid in memory_ids
+            if mid in self._embedding_cache
+        }
+
     async def search_memories(
         self,
         run_id: str,
@@ -407,35 +461,62 @@ class OracleGraphStorage(GraphStorage):
         if query_embedding is None and self.embedding_service is not None:
             query_embedding = await self._auto_embed(query)
 
+        # Load only the columns recall needs: the embedding CLOB is fetched
+        # separately (and cached), instead of decoding it for every row.
         result = await self.session.execute(
-            select(MemoryNodeModel).where(
+            select(
+                MemoryNodeModel.memory_id,
+                MemoryNodeModel.content,
+                MemoryNodeModel.memory_type,
+                MemoryNodeModel.importance,
+                MemoryNodeModel.emotional_valence,
+                MemoryNodeModel.step_number,
+            ).where(
                 MemoryNodeModel.run_id == run_id,
                 MemoryNodeModel.agent_id == agent_id,
             )
         )
-        rows = result.scalars().all()
+        rows = result.all()
+        if not rows:
+            return []
 
-        scored: list[tuple[float, MemoryNodeModel]] = []
-        for row in rows:
+        query_vec: Optional[array.array] = None
+        query_norm = 0.0
+        if query_embedding:
+            query_vec = array.array("d", query_embedding)
+            query_norm = math.sqrt(_sumprod(query_vec, query_vec))
+
+        vectors = (
+            await self._vectors_for([row.memory_id for row in rows])
+            if query_vec is not None and query_norm > 0.0
+            else {}
+        )
+
+        scored: list[tuple[float, int]] = []
+        for index, row in enumerate(rows):
             vec_score = 0.0
-            if query_embedding and row.embedding_json:
-                vec_score = _cosine_similarity(query_embedding, row.embedding_json)
+            if query_vec is not None and query_norm > 0.0:
+                cached = vectors.get(row.memory_id)
+                if cached is not None:
+                    vec, norm = cached
+                    if norm > 0.0 and len(vec) == len(query_vec):
+                        vec_score = _sumprod(query_vec, vec) / (query_norm * norm)
             kw_score = _keyword_score(query, row.content)
             combined = VECTOR_WEIGHT * vec_score + KEYWORD_WEIGHT * kw_score
-            scored.append((combined, row))
+            scored.append((combined, index))
 
         scored.sort(key=lambda x: x[0], reverse=True)
         top_k = scored[:limit]
 
         return [
             {
-                "memory_id": row.memory_id,
-                "content": row.content,
-                "memory_type": row.memory_type,
-                "importance": row.importance,
-                "emotional_valence": row.emotional_valence,
-                "step_number": row.step_number,
+                "memory_id": rows[index].memory_id,
+                "content": rows[index].content,
+                "memory_type": rows[index].memory_type,
+                "importance": rows[index].importance,
+                "emotional_valence": rows[index].emotional_valence,
+                "step_number": rows[index].step_number,
                 "relevance_score": score,
             }
-            for score, row in top_k
+            for score, index in top_k
         ]

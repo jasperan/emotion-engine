@@ -118,14 +118,34 @@ async def get_db() -> AsyncSession:
 
 
 async def init_db() -> None:
-    """Create the tables that are missing"""
+    """Create the tables and indexes that are missing"""
     async with engine.begin() as conn:
-        if conn.dialect.name == "sqlite" and await conn.run_sync(_lacks_tables):
+        if conn.dialect.name == "sqlite" and await conn.run_sync(_incomplete):
             # Two programs starting on a new file would both find it empty and both create
-            # the tables. The lock makes the second one wait, then look again.
+            # the tables and indexes. The lock makes the second one wait, then look again.
             await conn.exec_driver_sql("BEGIN IMMEDIATE")
         await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(_ensure_indexes)
 
 
-def _lacks_tables(conn) -> bool:
-    return not set(Base.metadata.tables) <= set(inspect(conn).get_table_names())
+def _incomplete(conn) -> bool:
+    found = inspect(conn)
+    if not set(Base.metadata.tables) <= set(found.get_table_names()):
+        return True
+    return any(
+        not {index.name for index in table.indexes} <= {index["name"] for index in found.get_indexes(table.name)}
+        for table in Base.metadata.sorted_tables
+    )
+
+
+def _ensure_indexes(sync_conn) -> None:
+    """Create indexes missing from tables that already existed.
+
+    ``create_all`` only issues CREATE TABLE for tables that do not exist, so
+    on a database created before an index was declared the index is never
+    added. ``Index.create(checkfirst=True)`` issues the missing CREATE INDEX
+    (and skips indexes that are already there).
+    """
+    for table in Base.metadata.sorted_tables:
+        for index in table.indexes:
+            index.create(sync_conn, checkfirst=True)

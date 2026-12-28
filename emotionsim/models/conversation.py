@@ -3,7 +3,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
-from sqlalchemy import String, DateTime, ForeignKey, Text
+from sqlalchemy import String, DateTime, ForeignKey, Text, Index
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from emotionsim.core.database import Base, OracleJSON
@@ -26,6 +26,10 @@ class ConversationModel(Base):
         String(36),
         ForeignKey("runs.id"),
         nullable=False
+    )
+
+    __table_args__ = (
+        Index("ix_conversations_run_id", "run_id"),
     )
 
     # Conversation location and type

@@ -683,8 +683,10 @@ Your inventory: {inv_str}
         # 9b. Store graph-backed memories (observations + decision)
         await self._store_graph_memories(agent_response, current_step, step_events)
 
-        # 9c. Batched reflection (every N steps): distill lessons into memory
-        await self._maybe_reflect(current_step)
+        # 9c. Batched reflection (every N steps): distill lessons into memory. A grounded
+        # person is reminded of their own past turns instead, so the call would be wasted.
+        if grounded_view is None:
+            await self._maybe_reflect(current_step)
 
         # 10. REFLECT phase
         actions_taken = [a.action_type for a in agent_response.actions]

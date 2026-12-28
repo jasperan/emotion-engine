@@ -440,7 +440,7 @@ def create_iceland_volcano_scenario(num_agents: int = 11) -> ScenarioCreate:
     )
 
     return ScenarioCreate(
-        name=f"Iceland Volcano ({num_agents} agents)",
+        name="Volcanic Eruption Warning",
         description=f"Escalating volcanic activity threatens a tourist town near Grindavík, Iceland. {num_agents} residents, scientists, tourists, and officials must decide whether to evacuate before it's too late — or stay and risk everything. Features conflicting scientific, economic, and political pressures with an ever-narrowing window to act.",
         config=world_config,
         agent_templates=agent_templates,

@@ -1,12 +1,13 @@
 """Run database model"""
 import uuid
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from enum import Enum
 
 from sqlalchemy import String, Integer, DateTime, ForeignKey, Enum as SQLEnum
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from emotionsim.core.config import get_settings
 from emotionsim.core.database import Base, OracleJSON
 
 if TYPE_CHECKING:
@@ -15,6 +16,11 @@ if TYPE_CHECKING:
     from emotionsim.models.step import Step
     from emotionsim.models.message import Message
     from emotionsim.models.conversation import ConversationModel
+
+
+#: Key in ``metrics`` for what the run was, as opposed to how it went. It lives there because
+#: there is no migration tool, and a new column would break the databases people already have.
+RECORD_KEY = "_record"
 
 
 class RunStatus(str, Enum):
@@ -73,6 +79,50 @@ class Run(Base):
     )
     started_at: Mapped[datetime] = mapped_column(DateTime, nullable=True)
     completed_at: Mapped[datetime] = mapped_column(DateTime, nullable=True)
+
+    @property
+    def record(self) -> dict[str, Any]:
+        """What the run was: ``grounded``, ``backend``, ``model``, ``requested_backend`` and the
+        ``scenario`` as it was when the run started. Runs from earlier versions have no entries."""
+        return (self.metrics or {}).get(RECORD_KEY, {})
+
+    def remember(self, **facts: Any) -> None:
+        """Add to the record. Values must not be edited afterwards."""
+        self.metrics = {**(self.metrics or {}), RECORD_KEY: {**self.record, **facts}}
+
+    @property
+    def public_metrics(self) -> dict[str, Any]:
+        """The metrics without the record."""
+        return {k: v for k, v in (self.metrics or {}).items() if k != RECORD_KEY}
+
+    def keep_metrics(self, metrics: dict[str, Any]) -> None:
+        """Replace the metrics and leave the record alone."""
+        self.metrics = {**metrics, RECORD_KEY: self.record} if self.record else metrics
+
+    @property
+    def grounded(self) -> bool:
+        """Whether people know only what they can perceive.
+
+        A run without a record follows the server's setting while it can still go on. For one that
+        is over nobody knows, and it counts as not grounded, which was the default.
+        """
+        if "grounded" in self.record:
+            return self.record["grounded"]
+        over = self.status in (RunStatus.COMPLETED, RunStatus.FAILED, RunStatus.CANCELLED)
+        return not over and get_settings().grounded_agents_enabled is True
+
+    @property
+    def llm_backend(self) -> str | None:
+        return self.record.get("backend")
+
+    @property
+    def model(self) -> str | None:
+        return self.record.get("model")
+
+    @property
+    def scenario_name(self) -> str | None:
+        """Name the scenario had when the run started."""
+        return self.record.get("scenario", {}).get("name")
 
     # Relationships
     scenario: Mapped["Scenario"] = relationship(

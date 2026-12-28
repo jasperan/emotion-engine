@@ -389,7 +389,7 @@ def create_mass_casualty_scenario(num_agents: int = 10) -> ScenarioCreate:
     )
 
     return ScenarioCreate(
-        name=f"Mass Casualty: Building Collapse ({num_agents} agents)",
+        name="Mass Casualty: Building Collapse",
         description=f"A six-story office building has partially collapsed during business hours. {num_agents} first responders and civilians must coordinate rescue efforts, perform triage, and save as many lives as possible. The scenario tests crisis leadership, medical triage decisions, resource allocation, and coordination under extreme pressure.",
         config=world_config,
         agent_templates=agent_templates,

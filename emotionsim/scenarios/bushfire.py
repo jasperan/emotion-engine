@@ -480,7 +480,7 @@ def create_bushfire_scenario(num_agents: int = 12) -> ScenarioCreate:
     )
 
     return ScenarioCreate(
-        name=f"Australian Bushfire Encirclement ({num_agents} agents)",
+        name="Australian Bushfire Encirclement",
         description=f"A catastrophic bushfire has encircled Kangaroo Valley. Two escape routes remain, neither guaranteed safe. {num_agents} residents, tourists, and emergency workers must decide: who goes where, and who decides. Features cultural negotiation for sacred land access, a split-or-stay dilemma, and vulnerable individuals including an asthmatic teenager and naive tourists.",
         config=world_config,
         agent_templates=agent_templates,

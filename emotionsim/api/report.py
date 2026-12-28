@@ -55,7 +55,7 @@ async def generate_report(
                 detail="Run has no associated knowledge graph",
             )
 
-        scenario_name = getattr(run, "scenario_name", "Simulation")
+        scenario_name = run.scenario_name or "Simulation"
 
         # Collect agent IDs from the run
         agent_ids: list[str] = []

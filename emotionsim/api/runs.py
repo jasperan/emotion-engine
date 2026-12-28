@@ -9,10 +9,13 @@ from emotionsim.auth.deps import TenantScope, ensure_visible, get_tenant
 from emotionsim.models.agent import AgentModel
 from emotionsim.models.step import Step
 from emotionsim.models.message import Message
+from emotionsim.models.scenario import Scenario
+from emotionsim.scenarios.library import scenario_dict
 from emotionsim.schemas.run import (
     RunCreate,
     RunResponse,
     RunControl,
+    RunScenarioResponse,
     StepResponse,
     MessageResponse,
 )
@@ -31,8 +34,6 @@ async def create_run(
     """Create a new run for a scenario (tenant-scoped when authenticated)"""
     manager = SimulationManager.get_instance()
 
-    from emotionsim.models.scenario import Scenario
-
     scenario = await db.get(Scenario, data.scenario_id)
     if scenario is not None:
         ensure_visible(scenario, scope, "Scenario")
@@ -44,6 +45,7 @@ async def create_run(
             seed=data.seed,
             max_steps=data.max_steps,
             llm_backend=data.llm_backend,
+            grounded=data.grounded,
         )
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
@@ -91,6 +93,22 @@ async def get_run(
     """Get a specific run"""
     run = await db.get(Run, run_id)
     return ensure_visible(run, scope, "Run")
+
+
+@router.get("/{run_id}/scenario", response_model=RunScenarioResponse)
+async def get_run_scenario(
+    run_id: str,
+    db: AsyncSession = Depends(get_db),
+    scope: TenantScope = Depends(get_tenant),
+):
+    """The scenario as it was when the run started, whatever happened to it since"""
+    run = ensure_visible(await db.get(Run, run_id), scope, "Run")
+    kept = run.record.get("scenario")
+    return {
+        "id": run.scenario_id,
+        **(kept or scenario_dict(await db.get(Scenario, run.scenario_id))),
+        "as_run": kept is not None,
+    }
 
 
 @router.post("/{run_id}/control")
@@ -159,7 +177,7 @@ async def get_run_metrics(
         "run_id": run_id,
         "status": run.status.value if hasattr(run.status, "value") else str(run.status),
         "current_step": run.current_step,
-        "metrics": run.metrics or {},
+        "metrics": run.public_metrics,
     }
 
 

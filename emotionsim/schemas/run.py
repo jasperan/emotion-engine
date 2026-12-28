@@ -8,8 +8,11 @@ class RunCreate(BaseModel):
     """Schema for creating a run"""
     scenario_id: str
     seed: int | None = None
-    max_steps: int | None = None  # Override scenario default
+    max_steps: int | None = Field(None, ge=1)  # Override scenario default
     llm_backend: Literal["ollama", "vllm", "openai"] | None = None  # Override default provider
+    # People know only what they can perceive, can help each other, and the seed
+    # reaches the model. None = the server's GROUNDED_AGENTS_ENABLED.
+    grounded: bool | None = None
 
 
 class RunResponse(BaseModel):
@@ -20,8 +23,13 @@ class RunResponse(BaseModel):
     current_step: int
     max_steps: int
     seed: int | None
+    grounded: bool
+    # Known once the run has started; None for runs made before these were stored
+    llm_backend: str | None
+    model: str | None
+    scenario_name: str | None
     world_state: dict[str, Any]
-    metrics: dict[str, Any]
+    metrics: dict[str, Any] = Field(validation_alias="public_metrics")
     evaluation: dict[str, Any]
     created_at: datetime
     started_at: datetime | None
@@ -29,6 +37,16 @@ class RunResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+class RunScenarioResponse(BaseModel):
+    """The scenario a run was started with, which later edits do not change"""
+    id: str
+    name: str
+    description: str
+    config: dict[str, Any]
+    agent_templates: list[dict[str, Any]]
+    as_run: bool  # False: nothing was stored with this run, so this is the scenario as it is now
 
 
 class RunControl(BaseModel):

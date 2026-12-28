@@ -350,8 +350,8 @@ def create_rising_flood_scenario(num_agents: int = 10) -> ScenarioCreate:
     )
 
     return ScenarioCreate(
-        name=f"Rising Flood ({num_agents} agents)",
-        description=f"A catastrophic flood threatens a small urban district. {num_agents} survivors with diverse backgrounds must work together to save as many lives as possible. Features multiple locations requiring coordination, trapped survivors to rescue, and a deteriorating bridge. Based on The Great Flood's Emotion Engine concept.",
+        name="Rising Flood",
+        description=f"A catastrophic flood threatens a small urban district. {num_agents} survivors with diverse backgrounds must work together to save as many lives as possible. Features multiple locations requiring coordination, trapped survivors to rescue, and a deteriorating bridge, which is the only way to high ground.",
         config=world_config,
         agent_templates=agent_templates,
     )

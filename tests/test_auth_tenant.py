@@ -212,7 +212,7 @@ class TestTenantByIdIsolation:
             run = client.post("/api/runs/", headers=ha, json={"scenario_id": sc["id"], "seed": 1, "max_steps": 2}).json()
             rid = run["id"]
 
-            paths = {r.path for r in client.app.routes}
+            paths = set(client.get("/openapi.json").json()["paths"])
             assert "/api/runs/{run_id}/report" in paths
             assert "/api/runs/{run_id}/agents/{agent_id}/chat" in paths
             assert "/api/documents/" in paths

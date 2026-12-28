@@ -1,6 +1,7 @@
 """Run one scenario headlessly and return its recording."""
 from __future__ import annotations
 
+import asyncio
 import copy
 import time
 import uuid
@@ -29,17 +30,13 @@ async def simulate(
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
     from emotionsim.core.database import Base
-    from emotionsim.core.runtime import detect_llm_backend
-    from emotionsim.llm.router import LLMRouter
+    from emotionsim.llm.router import backend_in_use
+    from emotionsim.scenarios.library import models_named
     from emotionsim.simulation.engine import SimulationEngine
 
     scenario = copy.deepcopy(scenario)  # the engine edits places in the config it is given
-    backend = detect_llm_backend()
-    client = LLMRouter.get_client()
-    recorder = Recorder(
-        copy.deepcopy(scenario), seed=seed, change=change, backend=backend,
-        model="offline stub" if backend == "stub" else getattr(client, "default_model", backend),
-    )
+    used = await asyncio.to_thread(backend_in_use, models_named(scenario["agent_templates"]))
+    recorder = Recorder(copy.deepcopy(scenario), seed=seed, change=change, **used)
 
     def handle(kind: str, data: dict[str, Any]) -> None:
         if kind == "step_completed":

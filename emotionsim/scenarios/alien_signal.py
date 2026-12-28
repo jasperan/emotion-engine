@@ -435,7 +435,7 @@ def create_alien_signal_scenario(num_agents: int = 12) -> ScenarioCreate:
     )
 
     return ScenarioCreate(
-        name=f"Alien Signal ({num_agents} agents)",
+        name="First Contact: Alien Signal",
         description=f"A radio telescope array in Chile's Atacama Desert has detected an unmistakable alien signal. {num_agents} scientists, military officials, indigenous elders, and outsiders must decide how humanity responds, before governments take over. Features competing interests between science, military security, indigenous knowledge, media, and geopolitics.",
         config=world_config,
         agent_templates=agent_templates,

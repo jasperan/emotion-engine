@@ -66,6 +66,10 @@ class Settings(BaseSettings):
     vllm_base_url: str = "http://localhost:8010"
     vllm_default_model: str = "Qwen/Qwen3.5-4B"
 
+    # Folder for the per-run logs (model output per person, pipeline events), one
+    # folder per run. Empty = "logs" in the user's state directory.
+    run_log_dir: str = ""
+
     # Service probes for auto-detection
     runtime_probe_timeout: float = 1.0
 

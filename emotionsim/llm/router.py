@@ -9,6 +9,7 @@ Enhanced with retry-at-fallback level: tries primary model, then fallback,
 with logging of which model/attempt succeeded or failed.
 """
 import logging
+from collections.abc import Iterable
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Literal, Callable, Awaitable
@@ -52,6 +53,27 @@ def effective_backend() -> str:
     from emotionsim.core.config import get_settings
 
     return get_settings().llm_backend
+
+
+def backend_in_use(wanted: Iterable[str] = ()) -> dict[str, str]:
+    """``{"backend", "model"}`` that answer in this context, with detection settled.
+
+    *wanted* are the models the agents of a scenario ask for: Ollama uses those when it has
+    them and the configured one otherwise. Probes the server, so call it from a thread.
+    """
+    from emotionsim.core.runtime import detect_llm_backend
+
+    backend = detect_llm_backend(effective_backend())
+    if backend == "stub":
+        return {"backend": "stub", "model": "offline stub"}
+    client = LLMRouter.get_client()
+    model = getattr(client, "default_model", backend)
+    if backend == "ollama":
+        from emotionsim.llm.ollama import resolve_ollama_tag
+
+        used = dict.fromkeys(resolve_ollama_tag(client.native_url, name, default=model) for name in wanted)
+        model = ", ".join(used) or model
+    return {"backend": backend, "model": model}
 
 
 def get_model_for_role(role: str) -> str | None:

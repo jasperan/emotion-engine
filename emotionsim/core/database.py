@@ -2,7 +2,7 @@
 import json
 import logging
 import oracledb
-from sqlalchemy import TypeDecorator, Text
+from sqlalchemy import TypeDecorator, Text, inspect
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sessionmaker
 from sqlalchemy.orm import DeclarativeBase
 
@@ -118,6 +118,14 @@ async def get_db() -> AsyncSession:
 
 
 async def init_db() -> None:
-    """Initialize database tables in Oracle"""
+    """Create the tables that are missing"""
     async with engine.begin() as conn:
+        if conn.dialect.name == "sqlite" and await conn.run_sync(_lacks_tables):
+            # Two programs starting on a new file would both find it empty and both create
+            # the tables. The lock makes the second one wait, then look again.
+            await conn.exec_driver_sql("BEGIN IMMEDIATE")
         await conn.run_sync(Base.metadata.create_all)
+
+
+def _lacks_tables(conn) -> bool:
+    return not set(Base.metadata.tables) <= set(inspect(conn).get_table_names())

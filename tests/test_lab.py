@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import sys
 
@@ -14,6 +15,13 @@ from emotionsim.lab.layout import _crossings, place_positions
 from emotionsim.lab.outcomes import outcomes, paired_difference, rows
 from emotionsim.lab.runner import simulate
 from emotionsim.scenarios.defaults import DEFAULT_SCENARIOS
+
+
+@pytest.fixture(autouse=True)
+def wide_terminal(monkeypatch):
+    """What a command says must not depend on where the terminal of whoever runs the tests wraps it."""
+    for console in (cli_module.console, cli_module.story):
+        monkeypatch.setattr(console, "width", 200)
 
 
 def names(scenario: dict) -> list[str]:
@@ -146,7 +154,7 @@ def test_a_file_that_is_not_a_recording_is_refused(tmp_path, content, reason):
 
 @pytest.mark.parametrize("name", list(DEFAULT_SCENARIOS))
 def test_every_builtin_map_fits_and_stays_readable(name):
-    places = cast.builtin_scenario(name.split(" (")[0])["config"]["initial_state"]["locations"]
+    places = cast.builtin_scenario(name)["config"]["initial_state"]["locations"]
     links = {n: p.get("nearby", []) for n, p in places.items()}
     positions = place_positions(links)
     assert set(positions) == set(places)
@@ -255,6 +263,127 @@ def _sqlite_here(database, folder):
         database.async_session_maker = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
 
     return configure
+
+
+def test_whatif_takes_a_scenario_from_a_file(stub, tmp_path):
+    mine = _small()
+    mine["config"]["name"] = "Small town"
+    mine["agent_templates"] = [{**t, "name": t["persona"]["name"]} for t in mine["agent_templates"]]
+    path = tmp_path / "small.json"
+    path.write_text(json.dumps(mine))
+    args = ["whatif", "-s", str(path), "--without", "Ada", "--steps", "1", "--seeds", "1", "--out", str(tmp_path / "out")]
+    done = CliRunner().invoke(cli_module.cli, args)
+    assert done.exit_code == 0, done.output
+    assert "Small, 3 people" in done.output
+    assert (tmp_path / "out" / "small-seed1-without-ada.json").exists()
+
+
+def test_whatif_takes_a_saved_scenario_by_name_or_id(stub, tmp_path, monkeypatch):
+    import asyncio
+
+    from emotionsim.core import database
+    from emotionsim.scenarios.library import scenario_row
+
+    monkeypatch.chdir(tmp_path)
+    for name in ("engine", "async_session_maker"):  # restored afterwards
+        monkeypatch.setattr(database, name, getattr(database, name))
+    monkeypatch.setattr(database, "configure_engine", _sqlite_here(database, tmp_path))
+
+    async def save() -> str:
+        async with cli_module.database() as db:
+            row = scenario_row({**cast.builtin_scenario("Rising Flood"), "name": "Night Shift"})
+            db.add(row)
+            await db.commit()
+            return row.id
+
+    id_ = asyncio.run(save())
+    for query in ("night", id_):
+        found = asyncio.run(cli_module._scenario_to_change(query))
+        assert (found["name"], len(cast.people(cast.distinct_people(found)))) == ("Night Shift", 8)
+    missing = CliRunner().invoke(cli_module.cli, ["whatif", "-s", "Nope", "--without", "Bobby"])
+    assert missing.exit_code == 1 and "No scenario matches 'Nope'" in missing.output
+
+
+@pytest.mark.parametrize("change,reason", [
+    (lambda s: s.pop("config"), "config: Field required"),
+    (lambda s: s["agent_templates"][0].pop("persona"), "needs a persona"),
+    (lambda s: s["agent_templates"][0]["persona"].update(name="Bo"), "two people called Bo"),
+])
+def test_a_file_that_is_not_a_scenario_is_refused(tmp_path, change, reason):
+    scenario = _small()
+    scenario["config"]["name"] = "w"
+    scenario["agent_templates"] = [{**t, "name": t["persona"]["name"]} for t in scenario["agent_templates"]]
+    change(scenario)
+    (tmp_path / "s.json").write_text(json.dumps(scenario))
+    with pytest.raises(cast.CastError, match=reason):
+        cast.scenario_file(tmp_path / "s.json")
+
+
+def test_different_people_with_one_name_are_not_merged():
+    scenario = _small()
+    for template, name in zip(scenario["agent_templates"], ("Guard #1", "Guard #2", "Guard #3")):
+        template["persona"].update(name=name)
+    scenario["agent_templates"][1]["persona"]["leadership"] = 1  # #1 and #3 differ in where they are
+    assert names(cast.distinct_people(scenario)) == ["Guard", "Guard #2", "Guard #3"]
+
+
+@pytest.mark.parametrize("args", [
+    ["replay", str(cli_module.DEMO_RECORDING), "--html"],
+    ["replay", str(cli_module.DEMO_RECORDING), "--json"],
+    ["whatif", "--without", "Bobby", "--out"],
+])
+def test_an_unwritable_path_is_one_line(stub, tmp_path, args):
+    (tmp_path / "file").write_text("not a folder")
+    done = CliRunner().invoke(cli_module.cli, [*args, str(tmp_path / "file" / "below")])
+    assert done.exit_code == 1 and isinstance(done.exception, SystemExit)
+    assert "Cannot write" in done.output
+    assert "seed 1" not in done.output  # said before the first run, not after it
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs Node.js")
+def test_people_on_a_page_can_be_told_apart():
+    html = page.render(recording.load(cli_module.DEMO_RECORDING))
+    code = html[html.index("const letters"):html.index("/* map */")]
+    people = ["Dr. Sarah Chen #1", "Marcus Thompson #2", "Dr. Sarah Chen #9", 'Robert "Bobby" Williams #6', '"Doc"']
+    script = f"const R = {{people: {json.dumps([{'name': n} for n in people])}}};\n{code}\nconsole.log(JSON.stringify(R.people.map(p => initials(p.name))))"
+    shown = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout
+    assert json.loads(shown) == ["SC1", "MT", "SC9", "RW", "D"]
+
+
+def test_dev_names_the_port_the_dashboard_gets(tmp_path, monkeypatch):
+    import socket
+
+    from emotionsim.core import runtime
+
+    started = []
+
+    class Process:
+        def __init__(self, command, **_):
+            started.append(command)
+
+        def poll(self):
+            return 1
+
+        terminate = kill = lambda self: None
+
+        def wait(self, timeout=None):
+            return 1
+
+    (tmp_path / "frontend" / "node_modules").mkdir(parents=True)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(runtime, "collect_runtime_report", runtime.RuntimeReport)
+    monkeypatch.setattr(subprocess, "Popen", Process)
+    with socket.socket() as other:
+        try:
+            other.bind(("127.0.0.1", 5173))
+            other.listen()
+        except OSError:
+            pass  # taken by something else, which does as well
+        output = CliRunner().invoke(cli_module.cli, ["dev", "--port", "18999"]).output
+    vite = started[1]
+    port = vite[vite.index("--port") + 1]
+    assert port != "5173" and "--strictPort" in vite
+    assert f"http://localhost:{port}" in output
 
 
 def test_unknown_scenario_is_a_message_and_a_failure(stub):

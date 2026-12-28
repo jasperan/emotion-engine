@@ -12,13 +12,13 @@ from emotionsim.scenarios.bushfire import create_bushfire_scenario
 
 # A list of all default scenarios that can be created automatically
 DEFAULT_SCENARIOS = {
-    "Airplane Crash Investigation (10 agents)": lambda: create_airplane_crash_scenario(10),
-    "Mass Casualty: Building Collapse (10 agents)": lambda: create_mass_casualty_scenario(10),
-    "Rising Flood (10 agents)": lambda: create_rising_flood_scenario(10),
-    "Philippines Mega-Tsunami (12 agents)": lambda: create_philippines_tsunami_scenario(12),
-    "First Contact: Alien Signal (12 agents)": lambda: create_alien_signal_scenario(12),
-    "Sinking Cruise Ship (12 agents)": lambda: create_sinking_ship_scenario(12),
-    "Volcanic Eruption Warning (11 agents)": lambda: create_iceland_volcano_scenario(11),
-    "ISS Cascade Failure (11 agents)": lambda: create_space_station_scenario(11),
-    "Australian Bushfire Encirclement (12 agents)": lambda: create_bushfire_scenario(12),
+    "Airplane Crash Investigation": lambda: create_airplane_crash_scenario(10),
+    "Mass Casualty: Building Collapse": lambda: create_mass_casualty_scenario(10),
+    "Rising Flood": lambda: create_rising_flood_scenario(10),
+    "Philippines Mega-Tsunami": lambda: create_philippines_tsunami_scenario(12),
+    "First Contact: Alien Signal": lambda: create_alien_signal_scenario(12),
+    "Sinking Cruise Ship": lambda: create_sinking_ship_scenario(12),
+    "Volcanic Eruption Warning": lambda: create_iceland_volcano_scenario(11),
+    "ISS Cascade Failure": lambda: create_space_station_scenario(11),
+    "Australian Bushfire Encirclement": lambda: create_bushfire_scenario(12),
 }

@@ -254,6 +254,8 @@ def collect_runtime_report(timeout: float = 1.0) -> RuntimeReport:
         vllm_url=settings.vllm_base_url,
         ollama_url=settings.ollama_base_url,
         oracle_url=settings.database_url,
+        oracle_db_host=settings.oracle_db_host,
+        oracle_db_port=settings.oracle_db_port,
     )
 
     report.vllm_reachable = probe_vllm(settings.vllm_base_url, timeout=timeout)
@@ -282,7 +284,6 @@ def collect_runtime_report(timeout: float = 1.0) -> RuntimeReport:
     except Exception:
         pass
 
-    host, port = settings.oracle_db_host, settings.oracle_db_port
     report.oracle_reachable = probe_oracle(settings, timeout=timeout)
     report.database_backend = "oracle" if report.oracle_reachable else "sqlite"
     report.sqlite_path = settings.sqlite_db_path

@@ -447,7 +447,7 @@ def create_sinking_ship_scenario(num_agents: int = 12) -> ScenarioCreate:
     )
 
     return ScenarioCreate(
-        name=f"Sinking Ship ({num_agents} agents)",
+        name="Sinking Cruise Ship",
         description=f"A cruise ship sinking in the Aegean Sea near Santorini. Not enough lifeboats for everyone. {num_agents} passengers, crew, and rescued refugees face impossible moral choices about who lives and who dies. Features locked refugee hold, jammed lifeboats, a compromised captain, and a 45-minute countdown to coast guard arrival.",
         config=world_config,
         agent_templates=agent_templates,

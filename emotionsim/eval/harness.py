@@ -31,9 +31,9 @@ logger = logging.getLogger(__name__)
 #: scenario name -> config factory (dict shape accepted by engine.initialize)
 SCENARIO_REGISTRY: dict[str, Callable[[], dict[str, Any]]] = {
     "Rising Flood": get_rising_flood_config,
-    "Space Station": get_space_station_config,
-    "Bushfire": get_bushfire_config,
-    "Sinking Ship": get_sinking_ship_config,
+    "ISS Cascade Failure": get_space_station_config,
+    "Australian Bushfire Encirclement": get_bushfire_config,
+    "Sinking Cruise Ship": get_sinking_ship_config,
 }
 
 

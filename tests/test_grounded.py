@@ -222,3 +222,11 @@ async def test_two_runs_can_share_one_disaster(grounded, monkeypatch):
     assert first.world_state["hazard_level"] == second.world_state["hazard_level"] == 6
     assert second.world_state["locations"]["safe_hill"]["hazard_affected"]
     assert "The hill floods." in client.acts[0][1]
+
+
+@pytest.mark.asyncio
+async def test_danger_costs_health_every_step_without_an_environment(grounded):
+    """The prompt promises it, so it must not depend on the environment model sending an update."""
+    engine, _, _ = await grounded({}, [_person("Ada Lovelace", "bridge"), _person("Bo Ek", "safe_hill")], steps=2)
+    health = {a.name: round(a.dynamic_state["health"], 1) for a in engine.agents.values()}
+    assert health == {"Ada Lovelace": 9.0, "Bo Ek": 10.0}  # hazard 5: half a point per step

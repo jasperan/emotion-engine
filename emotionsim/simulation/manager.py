@@ -7,10 +7,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
 from emotionsim.simulation.engine import SimulationEngine
+from emotionsim.models.agent import AgentModel
 from emotionsim.models.scenario import Scenario
 from emotionsim.models.run import Run, RunStatus
 from emotionsim.core.config import get_settings
-from emotionsim.llm.router import backend_override
+from emotionsim.llm.router import backend_in_use, backend_override
+from emotionsim.scenarios.library import models_named, scenario_dict
 
 logger = logging.getLogger(__name__)
 
@@ -36,9 +38,6 @@ class SimulationManager:
         # Datalake loggers by run_id
         self._datalake_loggers: dict[str, Any] = {}
 
-        # Per-run LLM backend choice (never written to the shared settings)
-        self._run_backends: dict[str, str] = {}
-
     @classmethod
     def get_instance(cls) -> "SimulationManager":
         """Get singleton instance"""
@@ -53,8 +52,9 @@ class SimulationManager:
         seed: int | None = None,
         max_steps: int | None = None,
         llm_backend: str | None = None,
+        grounded: bool | None = None,
     ) -> Run:
-        """Create a new run for a scenario"""
+        """Create a new run for a scenario. What is None comes from the scenario or the settings."""
         # Get scenario
         scenario = await db.get(Scenario, scenario_id)
         if not scenario:
@@ -67,12 +67,13 @@ class SimulationManager:
             max_steps=max_steps or scenario.config.get("max_steps", 100),
             status=RunStatus.PENDING,
         )
+        # Settled now and stored, so that a restart with other settings does not change the run
+        run.remember(grounded=get_settings().grounded_agents_enabled is True if grounded is None else grounded)
+        if llm_backend:
+            run.remember(requested_backend=llm_backend)
         db.add(run)
         await db.commit()
         await db.refresh(run)
-
-        if llm_backend:
-            self._run_backends[run.id] = llm_backend
 
         return run
 
@@ -91,6 +92,12 @@ class SimulationManager:
         if not scenario:
             raise ValueError(f"Scenario {run.scenario_id} not found")
 
+        with backend_override(run.record.get("requested_backend")):
+            used = await asyncio.to_thread(backend_in_use, models_named(scenario.agent_templates))
+        # Before the engine's session reads the row, or the engine would write the record away
+        run.remember(**used, scenario=scenario_dict(scenario))
+        await db.commit()
+
         # Create a new dedicated session for this engine
         from emotionsim.core.database import async_session_maker as AsyncSessionLocal
         engine_session = AsyncSessionLocal()
@@ -107,11 +114,12 @@ class SimulationManager:
             "config": {**scenario.config, "max_steps": run.max_steps},
             "agent_templates": scenario.agent_templates,
             "seed": run.seed,
+            "grounded": run.grounded,
         }
 
         # Agents and the engine task pick the run's LLM backend up from the
         # execution context (the task inherits it at creation)
-        with backend_override(self._run_backends.get(run_id)):
+        with backend_override(run.record.get("requested_backend")):
             # Initialize engine
             await engine.initialize(config)
 
@@ -136,7 +144,8 @@ class SimulationManager:
         """Resume a paused simulation"""
         engine = self._engines.get(run_id)
         if engine:
-            with backend_override(self._run_backends.get(run_id)):
+            run = await db.get(Run, run_id)
+            with backend_override(run.record.get("requested_backend")):
                 task = asyncio.create_task(engine.resume())
             self._tasks[run_id] = task
         else:  # paused before the server was restarted
@@ -218,6 +227,20 @@ class SimulationManager:
 
     async def resume_run_from_db(self, db: AsyncSession, run_id: str) -> SimulationEngine:
         """Resume a specific run by loading its state from the database"""
+        run = await db.get(Run, run_id)
+        if not run:
+            raise ValueError(f"Run {run_id} not found")
+        requested = run.record.get("requested_backend")
+        kept = run.record.get("scenario")
+        stored = (await db.execute(select(AgentModel.model_id).where(AgentModel.run_id == run_id))).scalars()
+        wanted = models_named(kept["agent_templates"]) if kept else list(stored)
+        with backend_override(requested):
+            used = await asyncio.to_thread(backend_in_use, wanted)
+        if run.model and run.model.split(", then ")[-1] != used["model"]:  # the server has another model now
+            used["model"] = f"{run.model}, then {used['model']}"
+        run.remember(**used, grounded=run.grounded)
+        await db.commit()
+
         # Create a new dedicated session for this engine
         from emotionsim.core.database import async_session_maker as AsyncSessionLocal
         engine_session = AsyncSessionLocal()
@@ -229,7 +252,7 @@ class SimulationManager:
             on_event=lambda t, d: self._dispatch_event(run_id, t, d),
         )
 
-        with backend_override(self._run_backends.get(run_id)):
+        with backend_override(requested):
             # Load state from DB (using the engine's session)
             await engine.load_from_db()
 
@@ -312,7 +335,6 @@ class SimulationManager:
         """Clean up resources for a completed run"""
         self._engines.pop(run_id, None)
         self._event_handlers.pop(run_id, None)
-        self._run_backends.pop(run_id, None)
         task = self._tasks.pop(run_id, None)
         if task and not task.done():
             task.cancel()

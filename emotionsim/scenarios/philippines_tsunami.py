@@ -439,7 +439,7 @@ def create_philippines_tsunami_scenario(num_agents: int = 12) -> ScenarioCreate:
     )
 
     return ScenarioCreate(
-        name=f"Philippines Mega-Tsunami ({num_agents} agents)",
+        name="Philippines Mega-Tsunami",
         description=f"A coastal fishing town in Leyte province devastated by a mega-tsunami. {num_agents} survivors from vastly different backgrounds must overcome language barriers, cultural mistrust, and competing authority structures to save lives. Features trapped children, locked resources, and the tension between local knowledge and foreign aid protocols.",
         config=world_config,
         agent_templates=agent_templates,

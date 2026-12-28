@@ -156,21 +156,26 @@ def load(path: str | Path) -> dict[str, Any]:
 
 async def from_database(db: Any, run_id: str) -> dict[str, Any] | None:
     """Rebuild the recording of a stored run, or None when no run has that id (or id prefix)."""
+    if not run_id:
+        return None
     from sqlalchemy import select
 
     from emotionsim.models.message import Message
     from emotionsim.models.run import Run
     from emotionsim.models.scenario import Scenario
     from emotionsim.models.step import Step
+    from emotionsim.scenarios.library import scenario_dict
 
-    run = (await db.execute(select(Run).where(Run.id.like(f"{run_id}%")).limit(1))).scalar_one_or_none()
-    if run is None:
+    found = (await db.execute(select(Run).where(Run.id.startswith(run_id, autoescape=True)).limit(2))).scalars().all()
+    if not found:
         return None
-    scenario = await db.get(Scenario, run.scenario_id)
-    recorder = Recorder(
-        {"name": scenario.name, "config": scenario.config, "agent_templates": scenario.agent_templates},
-        id=run.id, seed=run.seed,
-    )
+    if len(found) > 1:
+        raise RecordingError(f"Several runs start with '{run_id}'. Write more of the id.")
+    run = found[0]
+    known = {k: run.record[k] for k in ("backend", "model", "grounded") if k in run.record}
+    # Runs of earlier versions did not keep the scenario they ran: show it as it is now.
+    scenario = run.record.get("scenario") or scenario_dict(await db.get(Scenario, run.scenario_id))
+    recorder = Recorder(scenario, id=run.id, seed=run.seed, **known)
     steps = (await db.execute(select(Step).where(Step.run_id == run.id).order_by(Step.step_index))).scalars().all()
     messages = (await db.execute(select(Message).where(Message.run_id == run.id).order_by(Message.timestamp))).scalars().all()
     for step in steps:

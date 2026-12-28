@@ -18,6 +18,18 @@ TEST_DATABASE_URL = os.environ.get(
 )
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _run_logs_in_a_temporary_folder(tmp_path_factory):
+    """Runs in tests must not write to the state directory of whoever starts them."""
+    from emotionsim.core import run_logs
+
+    folder = tmp_path_factory.mktemp("run_logs")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("RUN_LOG_DIR", str(folder))  # for the processes tests start
+        patch.setattr(run_logs, "log_root", lambda: folder)  # whatever settings a test makes up
+        yield
+
+
 @pytest.fixture(scope="session")
 def event_loop():
     """Create an instance of the default event loop for each test session."""

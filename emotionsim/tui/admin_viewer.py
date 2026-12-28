@@ -6,12 +6,13 @@ Single-screen layout:
   Left 2/3:  Agent token stream panes (2x2 grid, up to 10 agents)
   Right 1/3: Stats panel (top) + Pipeline log (bottom)
 
-Tails backend/logs/agent_{name}.jsonl files and logs/pipeline.log.
+Tails agent_{name}.jsonl and pipeline.log in one run's log folder: the one given, or the
+newest, moving on when another run starts (see core/run_logs.py).
 
 Launch:
-    python -m app.tui.admin_viewer                     # defaults
-    python -m app.tui.admin_viewer --log-dir logs      # custom log dir
-    python -m app.tui.admin_viewer --max-agents 6      # show up to 6 panes
+    python -m emotionsim.tui.admin_viewer                     # the newest run
+    python -m emotionsim.tui.admin_viewer --log-dir FOLDER    # one run's folder
+    python -m emotionsim.tui.admin_viewer --max-agents 6      # show up to 6 panes
 """
 from __future__ import annotations
 
@@ -33,6 +34,8 @@ from rich.live import Live
 from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
+
+from emotionsim.core.run_logs import log_root, run_folders
 
 # ---------------------------------------------------------------------------
 # Theme import
@@ -394,45 +397,65 @@ def _render_pipeline_panel(lines: list[Text]) -> Panel:
 # ===========================================================================
 # Main dashboard
 # ===========================================================================
+def _last_written(folder: Path) -> float:
+    try:
+        return (folder / "pipeline.log").stat().st_mtime
+    except OSError:
+        return 0.0
+
+
 class AdminViewer:
     """Rich Live dashboard that polls JSONL agent logs."""
 
     def __init__(
         self,
-        log_dir: str = "logs",
+        log_dir: str | Path | None = None,
         max_agents: int = 10,
         max_steps: int = 0,
         backend: str = "auto",
     ) -> None:
-        self.log_dir = Path(log_dir)
         self.max_agents = max_agents
         self.max_steps = max_steps
         self.backend = backend  # "auto" triggers live detection
         self._backend_detail: str = ""  # model/url detail line
-
-        # Agent panes keyed by sanitized agent name
-        self.panes: dict[str, AgentPane] = {}
-        self.tailers: dict[str, JsonlTailer] = {}
-
-        # Pipeline log
-        self.pipeline_tailer = LineTailer(self.log_dir / "pipeline.log")
-        self.pipeline_lines: list[Text] = []
 
         # Timers
         self.start_time = time.monotonic()
         self._last_stats_poll: float = 0.0
         self._last_token_poll: float = 0.0
         self._gpu_status: str = "GPU: querying..."
-        self._current_step: int = 0
 
         # Controls
         self.follow: bool = True
         self.running: bool = True
 
-        # Color assignment counter
-        self._color_idx: int = 0
+        # Without a folder, show the newest run, and the next one as soon as it starts
+        self._follow_runs = log_dir is None
+        self._known_runs = run_folders() if self._follow_runs else set()
+        self._open(Path(log_dir) if log_dir else max(self._known_runs, key=_last_written, default=log_root()))
 
     # -- Discovery ----------------------------------------------------------
+
+    def _open(self, folder: Path) -> None:
+        """Show the logs in *folder*, from their beginning."""
+        self.log_dir = folder
+
+        # Agent panes keyed by sanitized agent name
+        self.panes: dict[str, AgentPane] = {}
+        self.tailers: dict[str, JsonlTailer] = {}
+
+        # Pipeline log
+        self.pipeline_tailer = LineTailer(folder / "pipeline.log")
+        self.pipeline_lines: list[Text] = []
+
+        self._current_step: int = 0
+        self._color_idx: int = 0
+
+    def _follow_newest_run(self) -> None:
+        started = run_folders() - self._known_runs
+        if started:
+            self._known_runs |= started
+            self._open(max(started, key=_last_written))
 
     def _discover_agents(self) -> None:
         """Scan log_dir for new agent_*.jsonl files."""
@@ -460,6 +483,8 @@ class AdminViewer:
             return
         self._last_token_poll = now
 
+        if self._follow_runs:
+            self._follow_newest_run()
         self._discover_agents()
 
         for stem, tailer in self.tailers.items():
@@ -771,8 +796,8 @@ def main() -> None:
         description="EmotionSim Admin Viewer - Rich Live real-time agent dashboard",
     )
     parser.add_argument(
-        "--log-dir", type=str, default="logs",
-        help="Directory containing agent JSONL logs (default: logs)",
+        "--log-dir", type=str, default=None,
+        help="Log folder of one run (default: the newest run)",
     )
     parser.add_argument(
         "--max-agents", type=int, default=10,

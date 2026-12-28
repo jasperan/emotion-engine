@@ -6,6 +6,7 @@ from sqlalchemy import select
 from emotionsim.core.database import get_db
 from emotionsim.models.scenario import Scenario
 from emotionsim.scenarios import create_rising_flood_scenario
+from emotionsim.scenarios.library import rename_former_builtins, scenario_row
 
 router = APIRouter(prefix="/seed", tags=["seed"])
 
@@ -15,10 +16,11 @@ async def seed_rising_flood(db: AsyncSession = Depends(get_db)):
     """Seed the database with the Rising Flood example scenario"""
 
     # Check if it already exists
+    await rename_former_builtins(db)
     result = await db.execute(
-        select(Scenario).where(Scenario.name == "Rising Flood")
+        select(Scenario).where(Scenario.name == "Rising Flood", Scenario.tenant_id.is_(None))
     )
-    existing = result.scalar_one_or_none()
+    existing = result.scalars().first()
 
     if existing:
         return {
@@ -28,15 +30,7 @@ async def seed_rising_flood(db: AsyncSession = Depends(get_db)):
         }
 
     # Create the scenario
-    scenario_data = create_rising_flood_scenario()
-
-    scenario = Scenario(
-        name=scenario_data.name,
-        description=scenario_data.description,
-        config=scenario_data.config.model_dump(),
-        agent_templates=[t.model_dump() for t in scenario_data.agent_templates],
-    )
-
+    scenario = scenario_row(create_rising_flood_scenario())
     db.add(scenario)
     await db.commit()
     await db.refresh(scenario)

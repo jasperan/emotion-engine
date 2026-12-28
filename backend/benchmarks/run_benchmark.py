@@ -25,11 +25,11 @@ BENCHMARK_MODELS = [
 
 # 5 diverse scenarios (same seeds for reproducibility across models)
 BENCHMARK_SCENARIOS = [
-    {"name": "Rising Flood (10 agents)", "seed": 42, "max_steps": 8},
-    {"name": "Airplane Crash Investigation (10 agents)", "seed": 101, "max_steps": 8},
-    {"name": "Australian Bushfire Encirclement (12 agents)", "seed": 202, "max_steps": 8},
-    {"name": "Mass Casualty: Building Collapse (10 agents)", "seed": 303, "max_steps": 8},
-    {"name": "Philippines Mega-Tsunami (12 agents)", "seed": 404, "max_steps": 8},
+    {"name": "Rising Flood", "seed": 42, "max_steps": 8},
+    {"name": "Airplane Crash Investigation", "seed": 101, "max_steps": 8},
+    {"name": "Australian Bushfire Encirclement", "seed": 202, "max_steps": 8},
+    {"name": "Mass Casualty: Building Collapse", "seed": 303, "max_steps": 8},
+    {"name": "Philippines Mega-Tsunami", "seed": 404, "max_steps": 8},
 ]
 
 

@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from emotionsim.core.config import get_settings
 from emotionsim.core.rng import run_random, use as use_random
+from emotionsim.core.run_logs import open_run_log
 from emotionsim.agents import Agent, EnvironmentAgent, HumanAgent, DesignerAgent, EvaluationAgent
 from emotionsim.llm.base import turn_seed
 from emotionsim.llm.router import LLMRouter, configure_model_routing  # noqa: F401 (LLMRouter is referenced by tests via patch)
@@ -376,6 +377,8 @@ class SimulationEngine:
             raise ValueError(f"Run {self.run_id} not found in database")
 
         # Restore basic state
+        if "grounded" in run.record:
+            self.grounded = run.record["grounded"]
         self._run_seed = run.seed
         if run.seed is not None:  # goes on from another sequence than an uninterrupted run
             self._random = random.Random(f"{run.seed}/{run.current_step}")
@@ -394,6 +397,12 @@ class SimulationEngine:
         )
         agent_models = result.scalars().all()
 
+        # How the environment evolves is not in the agents table; it is in the scenario stored
+        # with the run. Runs of earlier versions have none and go on with the defaults.
+        scenario = run.record.get("scenario") or {"config": {}, "agent_templates": []}
+        self._world_dynamics = scenario["config"].get("dynamics") or None
+        environments = {t["name"]: t for t in scenario["agent_templates"] if t["role"] == "environment"}
+
         for model in agent_models:
             # Recreate agent instance based on role
             config = {
@@ -404,8 +413,13 @@ class SimulationEngine:
                 "persona": model.persona,
                 "goals": model.persona.get("goals", []) if model.persona else [],
             }
+            if model.role == "environment" and model.name in environments:
+                template = environments[model.name]
+                config["environment_type"] = template.get("environment_type")
+                config["dynamics_config"] = template.get("dynamics_config")
 
             agent = self._create_agent(config)
+            agent.grounded = self.grounded
             agent.id = model.id
             agent.dynamic_state = model.dynamic_state or {}
 
@@ -653,9 +667,8 @@ class SimulationEngine:
         self._stop_requested = False
         self._pause_requested = False
 
-        # Clear logs from previous run
-        from emotionsim.llm.pipeline_logger import clear_pipeline_log, log_pipeline_event
-        clear_pipeline_log()
+        from emotionsim.llm.pipeline_logger import log_pipeline_event
+        open_run_log(self.run_id)
         await log_pipeline_event(f"🚀 Simulation started  run={self.run_id[:8]}  max_steps={self.max_steps}")
         await log_pipeline_event(f"👥 {len(self.agents)} agents loaded")
 
@@ -1380,6 +1393,10 @@ class SimulationEngine:
                 })
                 await asyncio.sleep(0)
 
+            self._update_agents_in_world_state()
+
+        if self.grounded:
+            self._apply_location_health_effects()
             self._update_agents_in_world_state()
 
         # Build agent_plans and agent_trust for plan visibility
@@ -2755,46 +2772,9 @@ class SimulationEngine:
                 if known:
                     locations[known]["hazard_affected"] = True
 
-        # Apply location-based health effects
-        self._apply_location_health_effects()
-
-    def _apply_agent_effect(self, target_agent_id: str | None, params: dict[str, Any]) -> None:
-        """Apply direct health/stress effects to a specific agent"""
-        if not target_agent_id:
-            return
-
-        # Try to find agent by ID first, then by name
-        agent = self.agents.get(target_agent_id)
-        if not agent:
-            # Search by name via O(1) cache
-            resolved_id = self._resolve_name(target_agent_id)
-            agent = self.agents.get(resolved_id)
-
-        if not agent:
-            return
-
-        current_health = agent.dynamic_state.get("health", 10.0) # Default to 10 if missing
-
-        # Ensure health is a float
-        if current_health is None:
-            current_health = 10.0
-
-        if "health_delta" in params:
-            delta = params["health_delta"]
-            if delta is not None:
-                agent.dynamic_state["health"] = max(0.0, min(10.0, current_health + float(delta)))
-
-        if "stress_delta" in params and params["stress_delta"] is not None:
-            # Route through the canonical clamp so we read/write "stress_level"
-            delta = int(params["stress_delta"])
-            if hasattr(agent, "update_stress"):
-                agent.update_stress(delta)
-            else:
-                current_stress = agent.dynamic_state.get("stress_level", 5)
-                agent.dynamic_state["stress_level"] = max(1, min(10, current_stress + delta))
-
-        if "stress_level" in params:
-            agent.dynamic_state["stress_level"] = max(1, min(10, params["stress_level"]))
+        # Grounded: once per step for everybody, whether or not the environment said anything new.
+        if not self.grounded:
+            self._apply_location_health_effects()
 
     def _apply_location_health_effects(self) -> None:
         """Apply health effects based on agent locations and location properties"""
@@ -3259,6 +3239,7 @@ class SimulationEngine:
     async def step_once(self) -> None:
         """Execute a single step (manual stepping)"""
         if self.state in (SimulationState.IDLE, SimulationState.PAUSED):
+            open_run_log(self.run_id)
             await self._execute_step()
 
     async def _complete_run(self) -> None:

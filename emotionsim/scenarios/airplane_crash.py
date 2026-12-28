@@ -342,7 +342,7 @@ def create_airplane_crash_scenario(num_agents: int = 10) -> ScenarioCreate:
     )
 
     return ScenarioCreate(
-        name=f"Airplane Crash Investigation ({num_agents} agents)",
+        name="Airplane Crash Investigation",
         description=f"A small passenger plane has crashed in a suburban neighborhood. {num_agents} residents with different backgrounds, knowledge, and perspectives must save survivors, investigate, share information, and reach conclusions about what happened. The scenario tests information sharing, critical thinking, cooperation, and the challenge of coordinating rescue efforts under pressure.",
         config=world_config,
         agent_templates=agent_templates,

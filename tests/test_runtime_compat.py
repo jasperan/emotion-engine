@@ -199,6 +199,16 @@ class TestDoctorReport:
         assert report.database_backend == "sqlite"
         assert report.embedder_present is True
 
+    def test_report_names_the_configured_oracle(self, settings, monkeypatch):
+        monkeypatch.setattr(settings, "oracle_db_host", "db.example")
+        monkeypatch.setattr(settings, "oracle_db_port", 1599)
+        with patch("emotionsim.core.config.get_settings", return_value=settings), \
+             patch("emotionsim.core.runtime.probe_vllm", return_value=False), \
+             patch("emotionsim.core.runtime.probe_ollama", return_value=False), \
+             patch("emotionsim.core.runtime.probe_oracle", return_value=False):
+            report = runtime.collect_runtime_report(timeout=0.2)
+        assert (report.oracle_db_host, report.oracle_db_port) == ("db.example", 1599)
+
 
 class TestOllamaTagResolution:
     """Bare scenario model_ids (gemma3) must resolve to local tags (gemma3:4b)."""

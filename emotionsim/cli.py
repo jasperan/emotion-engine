@@ -5,7 +5,9 @@ import json
 import random
 import signal
 import sys
-from collections.abc import Coroutine
+import tempfile
+from collections.abc import Coroutine, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -14,6 +16,7 @@ import httpx
 import questionary
 from rich import box
 from rich.console import Console
+from rich.markup import escape
 from rich.prompt import Confirm, Prompt
 from rich.table import Table
 
@@ -54,19 +57,32 @@ class Failure(click.ClickException):
         Console(stderr=True).print(f"[red]Error:[/red] {self.format_message()}", highlight=False)
 
 
+@contextmanager
+def writing(path: str | Path) -> Iterator[None]:
+    """Say in one line that *path* cannot be written."""
+    try:
+        yield
+    except OSError as exc:
+        raise Failure(f"Cannot write {path}: {exc.strerror or exc}") from exc
+
+
 # ============================================================================
 # Shared by several commands
 # ============================================================================
 
-async def choose_model() -> dict[str, str]:
-    """Settle which backend and model this run uses, and say so.
+async def choose_model(agent_templates: list[dict[str, Any]]) -> dict[str, str]:
+    """Settle which backend and model answer in runs of these agents, and say so.
 
     An explicitly configured backend is used as is. ``auto`` takes vLLM, then Ollama,
-    then the offline stub. Returns ``{"backend": ..., "model": ...}``.
+    then the offline stub. With Ollama, a model the scenario names is used when it is
+    installed, and the configured one otherwise. Returns ``{"backend": ..., "model": ...}``.
     """
     from emotionsim.core.runtime import detect_llm_backend, list_ollama_models, pick_ollama_model
+    from emotionsim.llm.router import backend_in_use
+    from emotionsim.scenarios.library import models_named
 
     settings = get_settings()
+    named = models_named(agent_templates)
     backend = await asyncio.to_thread(detect_llm_backend)
     if backend == "stub":
         console.print(
@@ -75,23 +91,26 @@ async def choose_model() -> dict[str, str]:
             "for your own runs start Ollama and `ollama pull " + settings.ollama_default_model + "`.[/dim]\n"
         )
         return {"backend": "stub", "model": "offline stub"}
-    if backend == "vllm":
-        model = settings.vllm_default_model
-    elif backend == "ollama":
+    if backend == "ollama":
         installed = await asyncio.to_thread(list_ollama_models, settings.ollama_base_url)
         wanted = settings.ollama_default_model
         if not installed:
             raise Failure(f"Ollama at {settings.ollama_base_url} has no models. Run: ollama pull {wanted}")
-        if wanted not in installed and f"{wanted}:latest" not in installed and sys.stdin.isatty():
-            console.print(f"[yellow]{wanted} is not installed in Ollama.[/yellow]")
-            wanted = await questionary.select("Model to use", choices=installed).unsafe_ask_async()
-        elif wanted not in installed and f"{wanted}:latest" not in installed:
-            wanted = await asyncio.to_thread(pick_ollama_model, wanted, settings.ollama_base_url)
-        settings.ollama_default_model = model = wanted
-    else:
-        model = settings.openai_model or backend
-    console.print(f"[dim]Model: {model} ({backend})[/dim]")
-    return {"backend": backend, "model": model}
+
+        def present(model: str) -> bool:
+            return any(tag == model or tag.startswith(f"{model}:") for tag in installed)
+
+        # The configured model only matters when the scenario's own are not all there.
+        if not present(wanted) and not (named and all(present(m) for m in named)):
+            if sys.stdin.isatty():
+                console.print(f"[yellow]{wanted} is not installed in Ollama.[/yellow]")
+                wanted = await questionary.select("Model to use", choices=installed).unsafe_ask_async()
+            else:
+                wanted = await asyncio.to_thread(pick_ollama_model, wanted, settings.ollama_base_url)
+            settings.ollama_default_model = wanted
+    used = await asyncio.to_thread(backend_in_use, named)
+    console.print(f"[dim]Model: {used['model']} ({backend})[/dim]")
+    return used
 
 
 class database:
@@ -112,20 +131,6 @@ class database:
         await self._engine.dispose()
 
 
-def _new_scenario(source: Any) -> Any:
-    """Scenario row from a built-in ScenarioCreate or a generated scenario dict."""
-    from emotionsim.models.scenario import Scenario
-
-    if isinstance(source, dict):
-        return Scenario(**{k: source[k] for k in ("name", "description", "config", "agent_templates")})
-    return Scenario(
-        name=source.name,
-        description=source.description,
-        config=source.config.model_dump(),
-        agent_templates=[t.model_dump() for t in source.agent_templates],
-    )
-
-
 async def _all_scenarios(db: Any) -> list[tuple[str, Any]]:
     """Saved scenarios, generated files and built-ins not saved yet, as (source, item).
 
@@ -135,8 +140,10 @@ async def _all_scenarios(db: Any) -> list[tuple[str, Any]]:
 
     from emotionsim.models.scenario import Scenario
     from emotionsim.scenarios.defaults import DEFAULT_SCENARIOS
+    from emotionsim.scenarios.library import rename_former_builtins
     from emotionsim.scenarios.storage import load_generated_scenarios
 
+    await rename_former_builtins(db)
     found: list[tuple[str, Any]] = [
         ("saved", s) for s in (await db.execute(select(Scenario).order_by(Scenario.name))).scalars()
     ]
@@ -150,8 +157,25 @@ def _field(item: Any, name: str) -> Any:
     return item[name] if isinstance(item, dict) else getattr(item, name)
 
 
+def _matching(scenarios: list[tuple[str, Any]], query: str) -> list[tuple[str, Any]]:
+    """The scenarios a number, id or name means, or else those with *query* in their name."""
+    if query.isdigit() and int(query) < len(scenarios):
+        return [scenarios[int(query)]]
+    wanted = query.lower()
+    exact = [
+        (source, s) for source, s in scenarios
+        if wanted == _field(s, "name").lower() or (source == "saved" and s.id == query)
+    ]
+    return exact or [
+        (source, s) for source, s in scenarios
+        if wanted in _field(s, "name").lower() or (source == "generated" and wanted in s["filename"].lower())
+    ]
+
+
 async def find_scenario(db: Any, query: str | None) -> Any:
     """Saved row for a number, id or part of a name. Saves a built-in or generated one first."""
+    from emotionsim.scenarios.library import save_missing_builtins, scenario_row
+
     scenarios = await _all_scenarios(db)
     if query is None:
         if not sys.stdin.isatty():
@@ -160,22 +184,19 @@ async def find_scenario(db: Any, query: str | None) -> Any:
             "Scenario", choices=[questionary.Choice(_field(s, "name"), value=i) for i, (_, s) in enumerate(scenarios)]
         ).unsafe_ask_async()
         matches = [scenarios[picked]]
-    elif query.isdigit() and int(query) < len(scenarios):
-        matches = [scenarios[int(query)]]
     else:
-        wanted = query.lower()
-        matches = [
-            (source, s) for source, s in scenarios
-            if wanted in _field(s, "name").lower() or (source == "saved" and s.id == query)
-            or (source == "generated" and wanted in s["filename"].lower())
-        ]
+        matches = _matching(scenarios, query)
     if not matches:
         names = "\n  ".join(_field(s, "name") for _, s in scenarios)
         raise Failure(f"No scenario matches '{query}'. There are:\n  {names}")
     source, item = matches[0]
     if source == "saved":
         return item
-    row = _new_scenario(item)
+    if source == "built-in" and not any(where == "saved" for where, _ in scenarios):
+        # A new database gets all of them, as from the server, which adds none to a used one.
+        await save_missing_builtins(db)
+        return next(s for where, s in await _all_scenarios(db) if where == "saved" and s.name == item.name)
+    row = scenario_row(item)
     db.add(row)
     await db.commit()
     await db.refresh(row)
@@ -255,11 +276,14 @@ async def run_scenario(
     from emotionsim.lab.playback import header, show_outcome
     from emotionsim.lab.recording import Recorder
     from emotionsim.models.run import Run, RunStatus
+    from emotionsim.scenarios.library import scenario_dict
     from emotionsim.simulation.engine import SimulationEngine
 
-    chosen = await choose_model()
+    used: dict[str, Any] = await choose_model(scenario.agent_templates)
+    used["grounded"] = get_settings().grounded_agents_enabled is True
     steps = max_steps or scenario.config.get("max_steps") or get_settings().default_max_steps
     run = Run(scenario_id=scenario.id, seed=seed, max_steps=steps, status=RunStatus.PENDING)
+    run.remember(**used, scenario=scenario_dict(scenario))
     db.add(run)
     await db.commit()
     await db.refresh(run)
@@ -267,10 +291,7 @@ async def run_scenario(
     config = {**json.loads(json.dumps(scenario.config)), "max_steps": steps}
     if tick_delay is not None:
         config["tick_delay"] = tick_delay
-    recorder = Recorder(
-        {"name": scenario.name, "config": scenario.config, "agent_templates": scenario.agent_templates},
-        id=run.id, seed=seed, **chosen,
-    )
+    recorder = Recorder(scenario_dict(scenario), id=run.id, seed=seed, **used)
     engine = SimulationEngine(run_id=run.id, db_session=db)
     await engine.initialize({
         "config": config, "agent_templates": scenario.agent_templates, "seed": seed,
@@ -329,10 +350,13 @@ def replay(run: str, html: Path | None, as_json: Path | None, pace: float) -> No
     if not data["steps"]:
         raise Failure("That run has no finished steps.")
     if as_json:
-        console.print(f"Wrote {recording.save(data, as_json)}")
+        with writing(as_json):
+            recording.save(data, as_json)
+        console.print(f"Wrote {as_json}")
     if html:
-        html.parent.mkdir(parents=True, exist_ok=True)
-        html.write_text(page.render(data), encoding="utf-8")
+        with writing(html):
+            html.parent.mkdir(parents=True, exist_ok=True)
+            html.write_text(page.render(data), encoding="utf-8")
         console.print(f"Wrote {html}")
     if not (html or as_json):
         _play(data, pace)
@@ -354,7 +378,8 @@ def _play(data: dict[str, Any], pace: float) -> None:
 
 
 @cli.command()
-@click.option("--scenario", "-s", default="Rising Flood", show_default=True, help="Built-in scenario")
+@click.option("--scenario", "-s", default="Rising Flood", show_default=True,
+              help="Built-in scenario, a scenario in a JSON file, or the name or id of one you saved")
 @click.option("--without", "without", metavar="NAME", help="Run it again without this person")
 @click.option("--set", "assignment", metavar="NAME.TRAIT=VALUE", help='Run it again with one trait changed, e.g. "Victor.neuroticism=2"')
 @click.option("--steps", "-m", type=click.IntRange(1, 100), default=8, show_default=True, help="Steps per run")
@@ -367,10 +392,40 @@ def whatif(scenario: str, without: str | None, assignment: str | None, steps: in
     \b
     emotionsim whatif --without Bobby
     emotionsim whatif --set "Victor.neuroticism=2" --seeds 5
+    emotionsim whatif -s my-scenario.json --without Ada
+
+    The name of a built-in scenario means the scenario as it ships. If you changed it in the
+    dashboard, give the id of your version.
     """
     if (without is None) == (assignment is None):
         raise click.UsageError("Change exactly one thing: use --without NAME or --set NAME.TRAIT=VALUE.")
     run_async(_whatif(scenario, without, assignment, steps, range(seed, seed + seeds), out))
+
+
+async def _scenario_to_change(query: str) -> dict[str, Any]:
+    """A JSON file, a built-in, or else something in the database."""
+    from emotionsim.lab import cast
+    from emotionsim.scenarios.defaults import DEFAULT_SCENARIOS
+    from emotionsim.scenarios.library import scenario_dict
+
+    if Path(query).is_file():
+        return cast.scenario_file(query)
+    if query.endswith(".json"):
+        raise Failure(f"There is no file {query}.")
+    if cast.match_name(query, DEFAULT_SCENARIOS):
+        return cast.builtin_scenario(query)
+    async with database() as db:
+        matches = _matching(await _all_scenarios(db), query)
+        if len(matches) > 1:
+            names = "\n  ".join(_field(s, "name") for _, s in matches)
+            raise Failure(f"Several scenarios match '{query}':\n  {names}\nGive the whole name or the id.")
+        if matches:
+            found = scenario_dict(matches[0][1])
+            return cast.checked_scenario(found, found["name"])
+    raise Failure(
+        f"No scenario matches '{query}'. Built in are:\n  " + "\n  ".join(DEFAULT_SCENARIOS)
+        + "\n`emotionsim scenarios` also lists the ones you saved."
+    )
 
 
 async def _whatif(name: str, without: str | None, assignment: str | None, steps: int, seeds: range, out: Path) -> None:
@@ -379,10 +434,13 @@ async def _whatif(name: str, without: str | None, assignment: str | None, steps:
     from emotionsim.lab.playback import show_pairs
     from emotionsim.lab.runner import RunFailed, simulate
 
-    original = cast.distinct_people(cast.builtin_scenario(name))
+    original = cast.distinct_people(await _scenario_to_change(name))
     changed, change = cast.remove_person(original, without) if without else cast.set_trait(original, assignment or "")
-    console.print(f"[bold]{original['name']}[/bold], {len(cast.people(original))} people, {steps} steps. Changed: {change}")
-    chosen = await choose_model()
+    with writing(out):  # find out before the runs, which can take an hour
+        out.mkdir(parents=True, exist_ok=True)
+        tempfile.TemporaryFile(dir=out).close()
+    console.print(f"[bold]{escape(original['name'])}[/bold], {len(cast.people(original))} people, {steps} steps. Changed: {escape(change)}")
+    chosen = await choose_model(original["agent_templates"])
 
     both = {p["name"] for p in cast.people(original)} & {p["name"] for p in cast.people(changed)}
     files = {"as written": "as-written", "changed": _slug(change)}
@@ -401,7 +459,9 @@ async def _whatif(name: str, without: str | None, assignment: str | None, steps:
                     )
                 except RunFailed as exc:
                     raise Failure(str(exc)) from exc
-            path = recording.save(data, out / f"{_slug(original['name'])}-seed{seed}-{files[group]}.json")
+            path = out / f"{_slug(original['name'])}-seed{seed}-{files[group]}.json"
+            with writing(path):
+                recording.save(data, path)
             groups[group].append(outcomes(data, both))
             console.print(f"  seed {seed} {group:<11} [dim]{path}[/dim]")
 
@@ -478,7 +538,8 @@ def eval(scenarios: str | None, seeds: int, max_steps: int, repeat: int,
     ))
 
     if output:
-        Path(output).write_text(json.dumps(result, indent=2, default=str), encoding="utf-8")
+        with writing(output):
+            Path(output).write_text(json.dumps(result, indent=2, default=str), encoding="utf-8")
         Console(stderr=True).print(f"Results written to {output}")
     if as_json:
         click.echo(json.dumps(result, indent=2, default=str))
@@ -516,11 +577,14 @@ async def _monitor(ws_base: str, run_id: str, simple: bool) -> None:
             if found.status_code != 200:
                 raise Failure(f"The server at {api} has no run {run_id} (HTTP {found.status_code}).")
             details = found.json()
-            scenario = (await client.get(f"{api}/scenarios/{details['scenario_id']}")).json()
+            scenario = (await client.get(f"{api}/runs/{run_id}/scenario")).json()
     except httpx.HTTPError as exc:
         raise Failure(f"No EmotionSim server at {api}. Start one with: emotionsim dev") from exc
 
-    recorder = Recorder(scenario, id=run_id, seed=details.get("seed"))
+    recorder = Recorder(
+        scenario, id=run_id, seed=details["seed"],
+        backend=details["llm_backend"], model=details["model"], grounded=details["grounded"],
+    )
     header(story, recorder.finish())
     if details["status"] in ("completed", "cancelled", "failed"):
         raise Failure(f"That run is already {details['status']}. Watch it with: emotionsim replay {run_id[:8]}")
@@ -555,14 +619,13 @@ def scenarios(create_builtin: bool) -> None:
 
 
 async def _list_scenarios(create_builtin: bool) -> None:
+    from emotionsim.scenarios.library import save_missing_builtins
+
     async with database() as db:
-        found = await _all_scenarios(db)
         if create_builtin:
-            new = [item for source, item in found if source == "built-in"]
-            db.add_all([_new_scenario(item) for item in new])
-            await db.commit()
-            console.print(f"Saved {len(new)} built-in scenarios." if new else "The built-in scenarios are already saved.")
-            found = await _all_scenarios(db)
+            new = await save_missing_builtins(db)
+            console.print(f"Saved {new} built-in scenarios." if new else "The built-in scenarios are already saved.")
+        found = await _all_scenarios(db)
 
         table = Table(box=box.ROUNDED)
         table.add_column("#", style="dim", justify="right")
@@ -574,7 +637,7 @@ async def _list_scenarios(create_builtin: bool) -> None:
             templates = _field(item, "agent_templates") or []
             roles = [t["role"] if isinstance(t, dict) else t.role for t in templates]
             first_sentence = (_field(item, "description") or "").split(". ")[0].rstrip(".")
-            table.add_row(str(number), _field(item, "name").split(" (")[0], str(roles.count("human")), first_sentence, source)
+            table.add_row(str(number), escape(_field(item, "name")), str(roles.count("human")), escape(first_sentence), source)
         console.print(table)
         console.print('[dim]Run one: emotionsim run --scenario "<name or #>"[/dim]')
 
@@ -740,10 +803,19 @@ def dev(no_frontend: bool, port: int, reload: bool):
             "Start Ollama/vLLM for real inference."
         )
 
+    def in_use(port: int) -> bool:
+        for family, address in ((socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1")):
+            try:
+                with socket.socket(family) as probe:
+                    if probe.connect_ex((address, port)) == 0:
+                        return True
+            except OSError:  # no IPv6 here
+                pass
+        return False
+
     host = os.environ.get("API_HOST", "127.0.0.1")
-    with socket.socket() as probe:
-        if probe.connect_ex(("127.0.0.1", port)) == 0:
-            raise Failure(f"Port {port} is in use. Choose another: emotionsim dev --port {port + 1}")
+    if in_use(port):
+        raise Failure(f"Port {port} is in use. Choose another: emotionsim dev --port {port + 1}")
 
     env = os.environ.copy()
     env.setdefault("LLM_BACKEND", "auto")
@@ -761,10 +833,15 @@ def dev(no_frontend: bool, port: int, reload: bool):
         procs.append(subprocess.Popen(backend_cmd, env=env))
 
         if not no_frontend and os.path.isdir("frontend") and os.path.isdir("frontend/node_modules"):
-            console.print("[bold]Starting frontend[/bold] on http://localhost:5173")
+            web_port = next((p for p in range(5173, 5273) if p != port and not in_use(p)), None)
+            if web_port is None:
+                raise Failure("Ports 5173 to 5272 are all in use, so the dashboard cannot start. Use --no-frontend.")
+            console.print(f"[bold]Starting frontend[/bold] on http://localhost:{web_port}")
             procs.append(
                 subprocess.Popen(
-                    ["npm", "run", "dev:frontend"],  # plain "dev" would start a second backend
+                    # Plain "dev" would start a second backend. Without --strictPort Vite would
+                    # move to another port than the one printed here.
+                    ["npm", "run", "dev:frontend", "--", "--port", str(web_port), "--strictPort"],
                     cwd="frontend",
                     env={**env, "VITE_API_PROXY": f"http://127.0.0.1:{port}"},
                 )
@@ -820,7 +897,7 @@ async def _best(limit: int) -> None:
         table.add_column(column)
     for score, item in ranked[:limit]:
         table.add_row(
-            item.id[:8], item.scenario.name if item.scenario else "?", str(item.seed), str(item.current_step),
+            item.id[:8], item.scenario_name or item.scenario.name, str(item.seed), str(item.current_step),
             f"{item.metrics['avg_health']:.1f}", f"{item.metrics['avg_stress']:.1f}", f"{score:+.1f}",
         )
     console.print(table)
@@ -854,22 +931,15 @@ def auto(count: int | None, scenario: str | None, max_steps: int | None) -> None
 # ============================================================================
 
 @cli.command()
-@click.option("--log-dir", "-l", default=None, help="Log directory (default: backend/logs)")
+@click.option("--log-dir", "-l", default=None, help="Log folder of one run (default: the newest run, see RUN_LOG_DIR)")
 @click.option("--max-agents", "-n", default=10, type=int, help="Max agent panes to display")
 def viewer(log_dir: str | None, max_agents: int):
     """Launch the real-time admin dashboard (ORBR-style token viewer)."""
     from emotionsim.tui.admin_viewer import AdminViewer
-    from pathlib import Path
 
-    if log_dir:
-        ld = Path(log_dir)
-    else:
-        ld = Path(__file__).resolve().parent.parent / "logs"
-
-    console.print(f"[cyan]Launching admin viewer...[/cyan]  log_dir={ld}")
+    v = AdminViewer(log_dir=log_dir, max_agents=max_agents)
+    console.print(f"[cyan]Launching admin viewer...[/cyan]  log_dir={v.log_dir}")
     console.print("[dim]Press q to quit, f to toggle follow mode[/dim]\n")
-
-    v = AdminViewer(log_dir=ld, max_agents=max_agents)
     try:
         v.run()
     except KeyboardInterrupt:

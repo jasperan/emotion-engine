@@ -26,25 +26,16 @@ async def lifespan(app: FastAPI):
     # Auto-seed default scenarios if none exist
     from emotionsim.core.database import async_session_maker as AsyncSessionLocal
     from emotionsim.models.scenario import Scenario
+    from emotionsim.scenarios.library import rename_former_builtins, save_missing_builtins
     from sqlalchemy import select, func
 
     async with AsyncSessionLocal() as db:
         count = (await db.execute(select(func.count()).select_from(Scenario))).scalar()
         if count == 0:
             print("No scenarios found. Seeding built-in scenarios...")
-            from emotionsim.scenarios.defaults import DEFAULT_SCENARIOS
-            for name, creator in DEFAULT_SCENARIOS.items():
-                sc = creator()
-                scenario = Scenario(
-                    name=sc.name,
-                    description=sc.description,
-                    config=sc.config.model_dump(),
-                    agent_templates=[t.model_dump() for t in sc.agent_templates],
-                )
-                db.add(scenario)
-            await db.commit()
-            print(f"Seeded {len(DEFAULT_SCENARIOS)} built-in scenarios.")
+            print(f"Seeded {await save_missing_builtins(db)} built-in scenarios.")
         else:
+            await rename_former_builtins(db)
             print(f"Found {count} existing scenarios.")
 
     # Auto-resume simulations

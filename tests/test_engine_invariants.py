@@ -151,12 +151,10 @@ class TestConclusionEnforcement:
     """The per-agent budget (counted in streamed characters) keeps one agent from monopolising a run."""
 
     @staticmethod
-    def _engine(db_session, monkeypatch, tmp_path, **settings):
+    def _engine(db_session, monkeypatch, **settings):
         from emotionsim.core.config import Settings
-        from emotionsim.llm import pipeline_logger, token_logger
+        from emotionsim.llm import token_logger
 
-        monkeypatch.setattr(pipeline_logger, "LOG_DIR", tmp_path)
-        monkeypatch.setattr(pipeline_logger, "PIPELINE_LOG", tmp_path / "pipeline.log")
         stub_logger = SimpleNamespace(
             log_start=AsyncMock(), log_token=AsyncMock(), log_done=AsyncMock(), log_error=AsyncMock()
         )
@@ -177,8 +175,8 @@ class TestConclusionEnforcement:
         return engine, agent
 
     @pytest.mark.asyncio
-    async def test_streamed_characters_are_what_the_budget_counts(self, db_session, monkeypatch, tmp_path):
-        engine, agent = self._engine(db_session, monkeypatch, tmp_path, agent_max_tokens_per_run=1000)
+    async def test_streamed_characters_are_what_the_budget_counts(self, db_session, monkeypatch):
+        engine, agent = self._engine(db_session, monkeypatch, agent_max_tokens_per_run=1000)
 
         await engine._tick_single_agent("a", agent, [], [], [])
         await engine._tick_single_agent("a", agent, [], [], [])
@@ -186,8 +184,8 @@ class TestConclusionEnforcement:
         assert engine._agent_token_counts["a"] == 80
 
     @pytest.mark.asyncio
-    async def test_exhausted_budget_ends_the_agents_ticks(self, db_session, monkeypatch, tmp_path):
-        engine, agent = self._engine(db_session, monkeypatch, tmp_path, agent_max_tokens_per_run=100)
+    async def test_exhausted_budget_ends_the_agents_ticks(self, db_session, monkeypatch):
+        engine, agent = self._engine(db_session, monkeypatch, agent_max_tokens_per_run=100)
         engine._agent_token_counts["a"] = 100
 
         await engine._tick_single_agent("a", agent, [], [], [])
@@ -197,8 +195,8 @@ class TestConclusionEnforcement:
         assert "a" in engine._agent_concluded
 
     @pytest.mark.asyncio
-    async def test_budget_zero_disables_enforcement(self, db_session, monkeypatch, tmp_path):
-        engine, agent = self._engine(db_session, monkeypatch, tmp_path, agent_max_tokens_per_run=0)
+    async def test_budget_zero_disables_enforcement(self, db_session, monkeypatch):
+        engine, agent = self._engine(db_session, monkeypatch, agent_max_tokens_per_run=0)
         engine._agent_token_counts["a"] = 10**9
 
         await engine._tick_single_agent("a", agent, [], [], [])
@@ -207,9 +205,9 @@ class TestConclusionEnforcement:
         assert "_conclusion_directive" not in engine.seen_world_states[0]
 
     @pytest.mark.asyncio
-    async def test_nearing_the_budget_adds_a_directive_for_that_tick_only(self, db_session, monkeypatch, tmp_path):
+    async def test_nearing_the_budget_adds_a_directive_for_that_tick_only(self, db_session, monkeypatch):
         engine, agent = self._engine(
-            db_session, monkeypatch, tmp_path, agent_max_tokens_per_run=100, agent_conclude_at_pct=0.5
+            db_session, monkeypatch, agent_max_tokens_per_run=100, agent_conclude_at_pct=0.5
         )
         engine._agent_token_counts["a"] = 60
 
@@ -219,9 +217,9 @@ class TestConclusionEnforcement:
         assert "_conclusion_directive" not in engine.world_state
 
     @pytest.mark.asyncio
-    async def test_stagnant_agent_is_told_to_change_course(self, db_session, monkeypatch, tmp_path):
+    async def test_stagnant_agent_is_told_to_change_course(self, db_session, monkeypatch):
         engine, agent = self._engine(
-            db_session, monkeypatch, tmp_path, agent_max_tokens_per_run=0, agent_max_stagnant_steps=3
+            db_session, monkeypatch, agent_max_tokens_per_run=0, agent_max_stagnant_steps=3
         )
         engine._agent_stagnant_steps["a"] = 3
 

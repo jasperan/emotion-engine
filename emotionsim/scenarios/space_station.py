@@ -409,7 +409,7 @@ def create_space_station_scenario(num_agents: int = 11) -> ScenarioCreate:
     )
 
     return ScenarioCreate(
-        name=f"ISS Cascade Failure ({num_agents} agents)",
+        name="ISS Cascade Failure",
         description=f"A debris strike has damaged the International Space Station. Systems are failing in cascade. Two escape capsules with 6 seats total, six crew members from five space agencies, and two ground controls issuing contradictory orders. {num_agents} astronauts and ground controllers must decide: fix the station or abandon it. Features hidden injuries, compromised EVA suits, geopolitical tensions, and the cold math of survival in vacuum.",
         config=world_config,
         agent_templates=agent_templates,

@@ -91,7 +91,7 @@ class RunPersistence:
         if run:
             run.status = RunStatus.COMPLETED
             run.completed_at = datetime.now(timezone.utc)
-            run.metrics = metrics
+            run.keep_metrics(metrics)
             run.evaluation = evaluation
             await self.db.commit()
 

@@ -111,7 +111,16 @@ const last = R.steps.length;
 const start = Object.fromEntries(R.people.map(p => [p.name, { at: p.starts_at, health: p.health, stress: p.stress }]));
 const people = n => n ? R.steps[n - 1].people : start;
 const danger = n => new Set(n ? R.steps[n - 1].danger : R.places.filter(p => p.danger).map(p => p.name));
-const initials = name => { const w = name.replace(/"[^"]*"/g, "").replace(/^(Dr|Mr|Mrs|Ms|Capt|Sgt)\.?\s+/, "").split(/\s+/).filter(Boolean); return (w[0][0] + (w.length > 1 ? w.at(-1)[0] : "")).toUpperCase(); };
+// "Dr. Sarah Chen #1" is SC. When others share those letters her number is added: SC1.
+const letters = name => {
+  const bare = name.replace(/\s*#\d+$/, ""), short = bare.replace(/"[^"]*"/g, "").replace(/^(Dr|Mr|Mrs|Ms|Capt|Sgt)\.?\s+/, "");
+  const w = (short.trim() || bare.replaceAll('"', "").trim() || name || "?").split(/\s+/);
+  return (w[0][0] + (w.length > 1 ? w.at(-1)[0] : "")).toUpperCase();
+};
+const initials = name => {
+  const own = letters(name), number = name.match(/#(\d+)$/);
+  return number && R.people.some(p => p.name !== name && letters(p.name) === own) ? own + number[1] : own;
+};
 
 /* map */
 const W = 720, H = 460, PADX = 92, PADT = 44, PADB = 70, PW = 148, PH = 62;
@@ -152,6 +161,7 @@ for (const p of R.people) {
   const g = svg("g", { class: "person", tabindex: 0, role: "button", "aria-label": p.name });
   g.append(svg("circle", { r: 15 }));
   const t = svg("text", {}); t.textContent = initials(p.name); g.append(t);
+  if (t.textContent.length > 2) t.style.fontSize = "10px";
   g.onclick = () => pick(p.name);
   g.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(p.name); } };
   dots[p.name] = g; map.append(g);

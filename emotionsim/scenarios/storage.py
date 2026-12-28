@@ -55,6 +55,7 @@ def dict_to_scenario(data: dict[str, Any]) -> ScenarioCreate:
             role=t_data["role"],
             model_id=t_data.get("model_id", "qwen3.5:9b"),
             provider=t_data.get("provider", "ollama"),
+            environment_type=t_data.get("environment_type"),
             persona=persona,
             goals=t_data.get("goals", []),
             tools=t_data.get("tools", []),

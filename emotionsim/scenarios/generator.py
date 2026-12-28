@@ -3,8 +3,6 @@ import json
 import re
 from typing import Any
 
-from pydantic import ValidationError
-
 from emotionsim.llm.router import LLMRouter
 from emotionsim.llm.base import LLMMessage
 from emotionsim.schemas.scenario import ScenarioCreate, WorldConfig
@@ -20,6 +18,7 @@ You MUST respond with valid JSON matching this exact structure:
 {
   "name": "Scenario Name",
   "description": "A detailed description of the scenario (2-3 sentences)",
+  "environment_type": "The kind of disaster in one to three words, e.g. earthquake, bushfire, hostage crisis",
   "world_config": {
     "name": "Location/World Name",
     "description": "Detailed description of the environment",
@@ -97,10 +96,9 @@ You MUST respond with valid JSON matching this exact structure:
    - Contain useful items and observations
    - Create opportunities for interaction
 
-4. Include an environment agent by adding a persona with:
-   - name: "[Scenario Type] Environment"
-   - occupation: "Environment Agent"
-   - This will be converted to an environment role automatically
+4. Say which places are in danger. "hazard_affected" is true for a place where staying costs
+   health from the first step on, and false for a place that is safe at the start. Mark at least
+   one place true and leave at least one false. Only people go under "personas".
 
 Generate a scenario now based on the user's prompt."""
 
@@ -152,7 +150,7 @@ class ScenarioGenerator:
                 scenario = self._parse_response(response.content)
                 return scenario
 
-            except (json.JSONDecodeError, ValidationError, KeyError) as e:
+            except (ValueError, KeyError) as e:  # not JSON, not a scenario, or something missing
                 last_error = e
                 # Add error feedback for retry
                 user_message = self._build_retry_message(prompt, persona_count, archetypes, str(e))
@@ -168,7 +166,7 @@ class ScenarioGenerator:
         """Build the user message with constraints"""
         message = f"Create a scenario based on: {prompt}\n\n"
         message += f"Requirements:\n"
-        message += f"- Generate exactly {persona_count} human personas (plus 1 environment agent)\n"
+        message += f"- Generate exactly {persona_count} human personas\n"
 
         if archetypes:
             message += f"- Include these character types: {', '.join(archetypes)}\n"
@@ -201,8 +199,13 @@ class ScenarioGenerator:
 
         data = json.loads(content)
 
+        environment_type = str(data["environment_type"] or "").strip()
+        if not environment_type:
+            raise ValueError("environment_type is empty: name the kind of disaster")
+
         # Parse world config
         wc = data["world_config"]
+        self._check_danger(wc.get("initial_state", {}))
         world_config = WorldConfig(
             name=wc["name"],
             description=wc.get("description", ""),
@@ -212,65 +215,53 @@ class ScenarioGenerator:
             tick_delay=wc.get("tick_delay", 1.0),
         )
 
-        # Parse personas and create agent templates
-        agent_templates: list[AgentConfig] = []
+        agent_templates: list[AgentConfig] = [AgentConfig(
+            name=f"{environment_type.capitalize()} Environment",
+            role="environment",
+            model_id=self.model_id,
+            provider=self.provider,
+            environment_type=environment_type,
+            goals=[
+                "Simulate realistic scenario progression",
+                "Create meaningful challenges",
+                "Generate events that encourage cooperation",
+            ],
+        )]
 
         for p_data in data["personas"]:
-            # Check if this is an environment agent
-            occupation = p_data.get("occupation", "")
-            is_environment = (
-                "environment" in occupation.lower() or
-                "environment" in p_data.get("name", "").lower()
+            persona = Persona(
+                name=p_data["name"],
+                age=p_data["age"],
+                sex=p_data["sex"],
+                occupation=p_data["occupation"],
+                openness=p_data.get("openness", 5),
+                conscientiousness=p_data.get("conscientiousness", 5),
+                extraversion=p_data.get("extraversion", 5),
+                agreeableness=p_data.get("agreeableness", 5),
+                neuroticism=p_data.get("neuroticism", 5),
+                risk_tolerance=p_data.get("risk_tolerance", 5),
+                empathy_level=p_data.get("empathy_level", 5),
+                leadership=p_data.get("leadership", 5),
+                backstory=p_data.get("backstory", ""),
+                skills=p_data.get("skills", []),
+                stress_level=p_data.get("stress_level", 3),
+                health=p_data.get("health", 10),
+                location=p_data.get("location", "unknown"),
             )
 
-            if is_environment:
-                # Create environment agent
-                agent_templates.append(AgentConfig(
-                    name=p_data["name"],
-                    role="environment",
-                    model_id=self.model_id,
-                    provider=self.provider,
-                    goals=[
-                        "Simulate realistic scenario progression",
-                        "Create meaningful challenges",
-                        "Generate events that encourage cooperation",
-                    ],
-                ))
-            else:
-                # Create human agent with persona
-                persona = Persona(
-                    name=p_data["name"],
-                    age=p_data["age"],
-                    sex=p_data["sex"],
-                    occupation=p_data["occupation"],
-                    openness=p_data.get("openness", 5),
-                    conscientiousness=p_data.get("conscientiousness", 5),
-                    extraversion=p_data.get("extraversion", 5),
-                    agreeableness=p_data.get("agreeableness", 5),
-                    neuroticism=p_data.get("neuroticism", 5),
-                    risk_tolerance=p_data.get("risk_tolerance", 5),
-                    empathy_level=p_data.get("empathy_level", 5),
-                    leadership=p_data.get("leadership", 5),
-                    backstory=p_data.get("backstory", ""),
-                    skills=p_data.get("skills", []),
-                    stress_level=p_data.get("stress_level", 3),
-                    health=p_data.get("health", 10),
-                    location=p_data.get("location", "unknown"),
-                )
-
-                agent_templates.append(AgentConfig(
-                    name=persona.name,
-                    role="human",
-                    model_id=self.model_id,
-                    provider=self.provider,
-                    persona=persona,
-                    goals=[
-                        "Survive and help others survive",
-                        "Work with others to overcome challenges",
-                        "Share information and resources",
-                        "Make decisions based on your personality and skills",
-                    ],
-                ))
+            agent_templates.append(AgentConfig(
+                name=persona.name,
+                role="human",
+                model_id=self.model_id,
+                provider=self.provider,
+                persona=persona,
+                goals=[
+                    "Survive and help others survive",
+                    "Work with others to overcome challenges",
+                    "Share information and resources",
+                    "Make decisions based on your personality and skills",
+                ],
+            ))
 
         return ScenarioCreate(
             name=data["name"],
@@ -278,6 +269,16 @@ class ScenarioGenerator:
             config=world_config,
             agent_templates=agent_templates,
         )
+
+    @staticmethod
+    def _check_danger(initial_state: dict[str, Any]) -> None:
+        """Every place says whether it is in danger, and at least one is: only danger costs health."""
+        places = initial_state.get("locations") or {}
+        for name, place in {**places, **(initial_state.get("potential_locations") or {})}.items():
+            if not isinstance(place.get("hazard_affected"), bool):
+                raise ValueError(f"hazard_affected of {name} has to be true or false")
+        if not any(place["hazard_affected"] for place in places.values()):
+            raise ValueError("no place has hazard_affected true: mark the places in danger at the start")
 
     async def generate_preview(
         self,

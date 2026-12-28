@@ -57,6 +57,16 @@ def test_setting_a_trait_changes_that_trait_only(flood):
     assert "Victor Kozlov" in change and "2" in change
 
 
+def test_a_change_the_model_cannot_read_is_refused(flood):
+    """Dr. Chen's neuroticism is 3; 2 is the same sentence in the prompt, so it would test nothing."""
+    with pytest.raises(cast.CastError, match="reads the same to the model"):
+        cast.set_trait(flood, "Sarah.neuroticism=2")
+    for trait in cast.TRAITS[:8]:  # every trait reaches the prompt at one end or the other
+        person = cast.people(flood)[0]
+        value = 1 if person[trait] >= 7 else 9
+        assert cast.set_trait(flood, f"Sarah.{trait}={value}")[1]
+
+
 @pytest.mark.parametrize("assignment", ["Victor", "Victor.neuroticism", "Victor.neuroticism=11", "Victor.neuroticism=x", "Victor.luck=3", "Nobody.neuroticism=3"])
 def test_bad_changes_are_refused(flood, assignment):
     with pytest.raises(cast.CastError):
@@ -219,8 +229,12 @@ def test_whatif_writes_both_runs_and_compares_them(stub, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     done = CliRunner().invoke(cli_module.cli, ["whatif", "--without", "Bobby", "--steps", "1", "--seeds", "2"])
     assert done.exit_code == 0, done.output
-    assert len(list((tmp_path / "runs").glob("*.json"))) == 4
-    assert (tmp_path / "runs" / "rising-flood-seed2-without-robert-bobby-williams.json").exists()
+    folder = tmp_path / "runs" / "rising-flood-without-robert-bobby-williams"
+    assert len(list(folder.glob("seed*.json"))) == 4
+    assert json.loads((folder / "result.json").read_text())["seeds"] == [1, 2]
+    kept = (folder / "seed1-as-written.json").read_bytes()
+    CliRunner().invoke(cli_module.cli, ["whatif", "--without", "Bobby", "--steps", "2", "--seeds", "1"])
+    assert (folder / "seed1-as-written.json").read_bytes() == kept and folder.with_name(folder.name + "-2").is_dir()
     assert "say nothing about behaviour" in done.output
 
 
@@ -275,7 +289,7 @@ def test_whatif_takes_a_scenario_from_a_file(stub, tmp_path):
     done = CliRunner().invoke(cli_module.cli, args)
     assert done.exit_code == 0, done.output
     assert "Small, 3 people" in done.output
-    assert (tmp_path / "out" / "small-seed1-without-ada.json").exists()
+    assert (tmp_path / "out" / "small-without-ada" / "seed1-changed.json").exists()
 
 
 def test_whatif_takes_a_saved_scenario_by_name_or_id(stub, tmp_path, monkeypatch):
@@ -370,6 +384,7 @@ def test_dev_names_the_port_the_dashboard_gets(tmp_path, monkeypatch):
             return 1
 
     (tmp_path / "frontend" / "node_modules").mkdir(parents=True)
+    monkeypatch.setattr(runtime, "frontend_dir", lambda: tmp_path / "frontend")
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(runtime, "collect_runtime_report", runtime.RuntimeReport)
     monkeypatch.setattr(subprocess, "Popen", Process)

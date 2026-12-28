@@ -39,6 +39,7 @@ services:
       - OLLAMA_FALLBACK_MODEL=${DOCKER_OLLAMA_FALLBACK_MODEL:-qwen3.5:4b}
       - LLM_BACKEND=${DOCKER_LLM_BACKEND:-ollama}
       - DEBUG=false
+      - ALLOWED_HOSTS=${ALLOWED_HOSTS:-}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:

@@ -4,7 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
 from emotionsim.core.database import get_db
-from emotionsim.models.run import Run, RunStatus
+from emotionsim.models.run import Run
 from emotionsim.auth.deps import TenantScope, ensure_visible, get_tenant
 from emotionsim.models.agent import AgentModel
 from emotionsim.models.step import Step
@@ -21,6 +21,7 @@ from emotionsim.schemas.run import (
 )
 from emotionsim.schemas.agent import AgentPlanStatus
 from emotionsim.simulation import SimulationManager
+from emotionsim.simulation.manager import RunConflict
 
 router = APIRouter(prefix="/runs", tags=["runs"])
 
@@ -118,31 +119,13 @@ async def control_run(
     db: AsyncSession = Depends(get_db),
     scope: TenantScope = Depends(get_tenant),
 ):
-    """Control a run (start, pause, resume, stop, step)"""
-    manager = SimulationManager.get_instance()
-
-    run = await db.get(Run, run_id)
-    ensure_visible(run, scope, "Run")
-
-    active = manager.get_engine(run_id) is not None
-    if control.action != "start" and not active and not (
-        control.action == "resume" and run.status == RunStatus.PAUSED
-    ):
-        raise HTTPException(status_code=409, detail=f"Cannot {control.action} a run that is not going on.")
-
+    """Control a run (start, pause, resume, stop, step). 409 when its status does not allow it."""
+    ensure_visible(await db.get(Run, run_id), scope, "Run")
     try:
-        if control.action == "start":
-            await manager.start_run(db, run_id)
-        elif control.action == "pause":
-            await manager.pause_run(run_id)
-        elif control.action == "resume":
-            await manager.resume_run(db, run_id)
-        elif control.action == "stop":
-            await manager.stop_run(run_id)
-        elif control.action == "step":
-            await manager.step_run(run_id)
-
+        await SimulationManager.get_instance().control(db, run_id, control.action)
         return {"status": "ok", "action": control.action, "run_id": run_id}
+    except RunConflict as e:
+        raise HTTPException(status_code=409, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -320,17 +303,18 @@ async def delete_run(
     run = await db.get(Run, run_id)
     ensure_visible(run, scope, "Run")
 
-    manager = SimulationManager.get_instance()
-    await manager.stop_run(run_id)
-    manager.cleanup_run(run_id)
-
-    # Datalake ownership comes from the primary row, so purge the datalake copy
-    # first: an orphaned datalake run would read as public once the row is gone.
     from emotionsim.api.datalake import purge_datalake_runs
 
-    await purge_datalake_runs([run_id])
+    manager = SimulationManager.get_instance()
+    async with manager.lock(run_id):  # not while it is being started
+        await manager.stop_run(run_id)
+        manager.cleanup_run(run_id)
 
-    await db.delete(run)
-    await db.commit()
+        # Datalake ownership comes from the primary row, so purge the datalake copy
+        # first: an orphaned datalake run would read as public once the row is gone.
+        await purge_datalake_runs([run_id])
+
+        await db.delete(run)
+        await db.commit()
 
     return {"status": "deleted", "id": run_id}

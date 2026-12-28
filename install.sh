@@ -90,15 +90,11 @@ compose_cmd() {
 
 port_in_use() {
     local port="$1"
-    if command_exists lsof; then
-        lsof -nP -iTCP:"$port" -sTCP:LISTEN &>/dev/null
-    elif command_exists ss; then
-        ss -ltn 2>/dev/null | awk '{print $4}' | grep -Eq "[:.]${port}$"
-    elif command_exists netstat; then
-        netstat -ltn 2>/dev/null | awk '{print $4}' | grep -Eq "[:.]${port}$"
-    else
-        return 2
-    fi
+    # ss sees every listener. Where it is missing (macOS), connecting finds what listens on this
+    # machine, and lsof what listens on one other address: it shows a normal user only their own.
+    [ -n "$(ss -Hltn "sport = :$port" 2>/dev/null)" ] && return 0
+    (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null && return 0
+    lsof -nP -iTCP:"$port" -sTCP:LISTEN &>/dev/null
 }
 
 compose_service_owns_port() {
@@ -236,12 +232,7 @@ check_ports() {
                 conflicts=1
             fi
         else
-            local status=$?
-            if [ "$status" -eq 2 ]; then
-                warn "Could not check port $port; install lsof, ss, or netstat for port diagnostics."
-            else
-                success "Port $port available ($label)"
-            fi
+            success "Port $port available ($label)"
         fi
     done
 
@@ -398,7 +389,7 @@ verify_install() {
     local backend_health_url
     local scenarios_url
     backend_health_url="$(compose_url 8000 /health)"
-    scenarios_url="$(compose_url 8000 /api/scenarios)"
+    scenarios_url="$(compose_url 8000 /api/scenarios/)"
 
     if ! curl -sf "$backend_health_url" &>/dev/null; then
         warn "Backend health check failed: $backend_health_url"

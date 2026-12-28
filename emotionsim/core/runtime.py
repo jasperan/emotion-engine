@@ -15,6 +15,7 @@ from __future__ import annotations
 import logging
 import socket
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Optional
 
 logger = logging.getLogger(__name__)
@@ -244,6 +245,14 @@ def probe_ollama_gpu(native_url: str, timeout: float = 1.0) -> bool:
         return True
 
 
+def frontend_dir() -> Path | None:
+    """The dashboard's folder: next to this package in a clone, or else in the current folder."""
+    for parent in (Path(__file__).resolve().parents[2], Path.cwd()):
+        if (parent / "frontend" / "package.json").is_file():
+            return parent / "frontend"
+    return None
+
+
 def collect_runtime_report(timeout: float = 1.0) -> RuntimeReport:
     """Gather the full environment snapshot (used by `doctor` and `dev`)."""
     from emotionsim.core.config import get_settings
@@ -293,9 +302,8 @@ def collect_runtime_report(timeout: float = 1.0) -> RuntimeReport:
         "nomic-embed" in m for m in report.ollama_models
     )
 
-    import os
-
-    report.frontend_ready = os.path.isdir("frontend/node_modules")
+    frontend = frontend_dir()
+    report.frontend_ready = frontend is not None and (frontend / "node_modules").is_dir()
     return report
 
 

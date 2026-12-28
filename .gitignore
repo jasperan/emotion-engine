@@ -60,6 +60,8 @@ cover/
 local_settings.py
 db.sqlite3
 db.sqlite3-journal
+emotionsim_runtime.db
+emotionsim_runtime.db-*
 
 # Flask stuff:
 instance/
@@ -241,6 +243,9 @@ FRONTEND_DESIGN_REVIEW.md
 docs/plans/
 docs/*.md
 !docs/README.md
+!docs/configuration.md
+!docs/recordings.md
+!docs/tui.md
 *_FEATURES.md
 *_ENHANCEMENTS.md
 *_REPORT.md

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """EmotionSim command line."""
 import asyncio
+import itertools
 import json
 import random
 import signal
 import sys
-import tempfile
 from collections.abc import Coroutine, Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -24,6 +24,7 @@ from emotionsim import __version__
 from emotionsim.core.config import get_settings
 from emotionsim.lab.cast import CastError
 from emotionsim.lab.recording import RecordingError
+from emotionsim.schemas.run import MAX_SEED
 from emotionsim.tui.renderer import PiStyleLogger
 from emotionsim.tui.theme import PI_THEME
 
@@ -159,17 +160,27 @@ def _field(item: Any, name: str) -> Any:
 
 def _matching(scenarios: list[tuple[str, Any]], query: str) -> list[tuple[str, Any]]:
     """The scenarios a number, id or name means, or else those with *query* in their name."""
-    if query.isdigit() and int(query) < len(scenarios):
-        return [scenarios[int(query)]]
-    wanted = query.lower()
+    wanted = query.strip().lower()
     exact = [
         (source, s) for source, s in scenarios
-        if wanted == _field(s, "name").lower() or (source == "saved" and s.id == query)
+        if wanted == _field(s, "name").lower() or (source == "saved" and s.id == wanted)
     ]
-    return exact or [
+    if exact:
+        return exact
+    if wanted.isdecimal() and int(wanted) < len(scenarios):
+        return [scenarios[int(wanted)]]
+    return [
         (source, s) for source, s in scenarios
         if wanted in _field(s, "name").lower() or (source == "generated" and wanted in s["filename"].lower())
     ]
+
+
+def _several(query: str, matches: list[tuple[str, Any]]) -> Failure:
+    """The error for a name that fits more than one scenario."""
+    lines = "\n  ".join(
+        f"{_field(s, 'name')} ({source}{', id ' + s.id if source == 'saved' else ''})" for source, s in matches
+    )
+    return Failure(f"Several scenarios match '{query}':\n  {lines}\nGive the whole name or the id.")
 
 
 async def find_scenario(db: Any, query: str | None) -> Any:
@@ -189,6 +200,8 @@ async def find_scenario(db: Any, query: str | None) -> Any:
     if not matches:
         names = "\n  ".join(_field(s, "name") for _, s in scenarios)
         raise Failure(f"No scenario matches '{query}'. There are:\n  {names}")
+    if len(matches) > 1:
+        raise _several(query or "", matches)
     source, item = matches[0]
     if source == "saved":
         return item
@@ -403,7 +416,7 @@ def whatif(scenario: str, without: str | None, assignment: str | None, steps: in
 
 
 async def _scenario_to_change(query: str) -> dict[str, Any]:
-    """A JSON file, a built-in, or else something in the database."""
+    """A JSON file, a built-in by its whole name, or else what fits among built-in and saved ones."""
     from emotionsim.lab import cast
     from emotionsim.scenarios.defaults import DEFAULT_SCENARIOS
     from emotionsim.scenarios.library import scenario_dict
@@ -412,13 +425,16 @@ async def _scenario_to_change(query: str) -> dict[str, Any]:
         return cast.scenario_file(query)
     if query.endswith(".json"):
         raise Failure(f"There is no file {query}.")
-    if cast.match_name(query, DEFAULT_SCENARIOS):
+    wanted = query.strip().lower()
+    if wanted in (name.lower() for name in DEFAULT_SCENARIOS):
         return cast.builtin_scenario(query)
     async with database() as db:
         matches = _matching(await _all_scenarios(db), query)
+        names = {_field(s, "name") for _, s in matches}
+        if len(names) == 1 and names <= set(DEFAULT_SCENARIOS) and wanted in min(names).lower():
+            return cast.builtin_scenario(min(names))  # part of its name, so again as it ships
         if len(matches) > 1:
-            names = "\n  ".join(_field(s, "name") for _, s in matches)
-            raise Failure(f"Several scenarios match '{query}':\n  {names}\nGive the whole name or the id.")
+            raise _several(query, matches)
         if matches:
             found = scenario_dict(matches[0][1])
             return cast.checked_scenario(found, found["name"])
@@ -437,13 +453,12 @@ async def _whatif(name: str, without: str | None, assignment: str | None, steps:
     original = cast.distinct_people(await _scenario_to_change(name))
     changed, change = cast.remove_person(original, without) if without else cast.set_trait(original, assignment or "")
     with writing(out):  # find out before the runs, which can take an hour
-        out.mkdir(parents=True, exist_ok=True)
-        tempfile.TemporaryFile(dir=out).close()
+        out = _new_folder(out, f"{_slug(original['name'])}-{_slug(change)}")
     console.print(f"[bold]{escape(original['name'])}[/bold], {len(cast.people(original))} people, {steps} steps. Changed: {escape(change)}")
     chosen = await choose_model(original["agent_templates"])
 
     both = {p["name"] for p in cast.people(original)} & {p["name"] for p in cast.people(changed)}
-    files = {"as written": "as-written", "changed": _slug(change)}
+    failed = 0
     groups: dict[str, list[dict[str, Any]]] = {"as written": [], "changed": []}
     for seed in seeds:
         disaster: dict[tuple[int, str], Any] = {}  # the second run gets the disaster of the first
@@ -459,7 +474,8 @@ async def _whatif(name: str, without: str | None, assignment: str | None, steps:
                     )
                 except RunFailed as exc:
                     raise Failure(str(exc)) from exc
-            path = out / f"{_slug(original['name'])}-seed{seed}-{files[group]}.json"
+            failed += data["run"]["failed_turns"]
+            path = out / f"seed{seed}-{_slug(group)}.json"
             with writing(path):
                 recording.save(data, path)
             groups[group].append(outcomes(data, both))
@@ -467,8 +483,31 @@ async def _whatif(name: str, without: str | None, assignment: str | None, steps:
 
     console.print(f"\nCounted over the {len(both)} people who are in both runs. Both runs of a pair have the same disaster.\n")
     show_pairs(console, seeds, groups["as written"], groups["changed"])
+    if failed:
+        turns = steps * len(seeds) * (len(cast.people(original)) + len(cast.people(changed)) + 1)
+        console.print(f"[yellow]The model failed to answer {failed} of about {turns} times. Those people did nothing in that step, so do not trust the numbers.[/yellow]")
+    with writing(out):
+        (out / "result.json").write_text(json.dumps({
+            "scenario": original["name"], "change": change, "steps": steps, "seeds": list(seeds),
+            "backend": chosen["backend"], "model": chosen["model"], "failed_turns": failed,
+            "counted": sorted(both), **{_slug(group): results for group, results in groups.items()},
+        }, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    console.print(f"[dim]{out}/result.json has every number.[/dim]")
     if chosen["backend"] == "stub":
         console.print("[yellow]These runs used the offline stub: nobody made a decision, so the numbers say nothing about behaviour.[/yellow]")
+
+
+def _new_folder(parent: Path, name: str) -> Path:
+    """A folder of its own for one experiment: an earlier one is evidence and stays as it is."""
+    parent.mkdir(parents=True, exist_ok=True)
+    for number in itertools.count(1):
+        folder = parent / (name if number == 1 else f"{name}-{number}")
+        try:
+            folder.mkdir()
+            return folder
+        except FileExistsError:
+            continue
+    raise AssertionError
 
 
 def _slug(text: str) -> str:
@@ -478,7 +517,7 @@ def _slug(text: str) -> str:
 @cli.command()
 @click.option("--scenario", "-s", default=None, help="Name (or part of it), number or id; asks when omitted")
 @click.option("--max-steps", "-m", type=click.IntRange(1, 1000), default=None, help="Number of steps")
-@click.option("--seed", type=int, default=None, help="Random seed")
+@click.option("--seed", type=click.IntRange(-MAX_SEED, MAX_SEED), default=None, metavar="INTEGER", help="Random seed")
 @click.option("--tick-delay", "-d", type=float, default=None, help="Delay between steps (seconds)")
 @click.option("--grounded/--no-grounded", default=None, help="People know only what they can perceive, and can help each other (default: GROUNDED_AGENTS_ENABLED)")
 @click.option("--simple", is_flag=True, help="Stream the raw model output instead of the step view")
@@ -789,7 +828,7 @@ def dev(no_frontend: bool, port: int, reload: bool):
     import subprocess
     import time
 
-    from emotionsim.core.runtime import collect_runtime_report
+    from emotionsim.core.runtime import collect_runtime_report, frontend_dir
 
     report = collect_runtime_report()
     console.print(f"\n[bold cyan]EmotionSim dev[/bold cyan]")
@@ -832,7 +871,8 @@ def dev(no_frontend: bool, port: int, reload: bool):
         console.print(f"[bold]Starting backend[/bold] on http://localhost:{port}")
         procs.append(subprocess.Popen(backend_cmd, env=env))
 
-        if not no_frontend and os.path.isdir("frontend") and os.path.isdir("frontend/node_modules"):
+        frontend = None if no_frontend else frontend_dir()
+        if frontend and (frontend / "node_modules").is_dir():
             web_port = next((p for p in range(5173, 5273) if p != port and not in_use(p)), None)
             if web_port is None:
                 raise Failure("Ports 5173 to 5272 are all in use, so the dashboard cannot start. Use --no-frontend.")
@@ -842,12 +882,14 @@ def dev(no_frontend: bool, port: int, reload: bool):
                     # Plain "dev" would start a second backend. Without --strictPort Vite would
                     # move to another port than the one printed here.
                     ["npm", "run", "dev:frontend", "--", "--port", str(web_port), "--strictPort"],
-                    cwd="frontend",
+                    cwd=frontend,
                     env={**env, "VITE_API_PROXY": f"http://127.0.0.1:{port}"},
                 )
             )
+        elif frontend:
+            console.print(f"[yellow]![/yellow] No dashboard: run [white]npm install[/white] in {frontend} first.")
         elif not no_frontend:
-            console.print("[yellow]![/yellow] frontend/node_modules missing — run [white]npm install[/white] in frontend/ (skipping)")
+            console.print("[yellow]![/yellow] No dashboard: it is only in a clone of the repository, not in the installed package.")
 
         console.print("\nPress Ctrl-C to stop everything.\n")
         while all(p.poll() is None for p in procs):

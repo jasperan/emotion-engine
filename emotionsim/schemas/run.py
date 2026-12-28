@@ -3,12 +3,15 @@ from datetime import datetime, timezone
 from typing import Any, Literal
 from pydantic import BaseModel, Field
 
+#: The largest whole number that JavaScript reads back exactly. Databases take a little more.
+MAX_SEED = 2**53 - 1
+
 
 class RunCreate(BaseModel):
     """Schema for creating a run"""
     scenario_id: str
-    seed: int | None = None
-    max_steps: int | None = Field(None, ge=1)  # Override scenario default
+    seed: int | None = Field(None, ge=-MAX_SEED, le=MAX_SEED)
+    max_steps: int | None = Field(None, ge=1, le=10000)  # Override scenario default
     llm_backend: Literal["ollama", "vllm", "openai"] | None = None  # Override default provider
     # People know only what they can perceive, can help each other, and the seed
     # reaches the model. None = the server's GROUNDED_AGENTS_ENABLED.

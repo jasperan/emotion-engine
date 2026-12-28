@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from emotionsim import __version__
 from emotionsim.core.config import get_settings
@@ -112,6 +113,16 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
 
 
 app.add_middleware(RateLimitMiddleware)
+
+
+def check_hosts(app: FastAPI, allowed: str) -> None:
+    """Refuse requests whose Host header is not in *allowed* (comma-separated) or this machine."""
+    hosts = [h.strip() for h in allowed.split(",") if h.strip()]
+    if hosts:
+        app.add_middleware(TrustedHostMiddleware, allowed_hosts=[*hosts, "localhost", "127.0.0.1"])
+
+
+check_hosts(app, settings.allowed_hosts)
 
 # Include API routes
 app.include_router(api_router, prefix="/api")

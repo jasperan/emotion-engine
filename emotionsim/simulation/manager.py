@@ -1,12 +1,14 @@
 """Simulation Manager - manages multiple concurrent runs"""
 import asyncio
 import logging
+from datetime import datetime, timezone
 from typing import Any, Callable
+from weakref import WeakValueDictionary
 
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
-from emotionsim.simulation.engine import SimulationEngine
+from emotionsim.simulation.engine import SimulationEngine, SimulationState
 from emotionsim.models.agent import AgentModel
 from emotionsim.models.scenario import Scenario
 from emotionsim.models.run import Run, RunStatus
@@ -15,6 +17,19 @@ from emotionsim.llm.router import backend_in_use, backend_override
 from emotionsim.scenarios.library import models_named, scenario_dict
 
 logger = logging.getLogger(__name__)
+
+#: The statuses in which each control action makes sense. A finished run allows none.
+ALLOWED_IN = {
+    "start": (RunStatus.PENDING,),
+    "pause": (RunStatus.RUNNING,),
+    "resume": (RunStatus.PAUSED,),
+    "step": (RunStatus.PAUSED,),
+    "stop": (RunStatus.RUNNING, RunStatus.PAUSED),
+}
+
+
+class RunConflict(Exception):
+    """The run is in a state that does not allow the action."""
 
 
 class SimulationManager:
@@ -38,12 +53,57 @@ class SimulationManager:
         # Datalake loggers by run_id
         self._datalake_loggers: dict[str, Any] = {}
 
+        # Runs in the middle of a single step
+        self._stepping: set[str] = set()
+
+        # Held while a run's status is checked and changed; gone when nobody holds it
+        self._locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
+
     @classmethod
     def get_instance(cls) -> "SimulationManager":
         """Get singleton instance"""
         if cls._instance is None:
             cls._instance = cls()
         return cls._instance
+
+    def lock(self, run_id: str) -> asyncio.Lock:
+        """The lock under which a run's status is checked and changed."""
+        return self._locks.setdefault(run_id, asyncio.Lock())
+
+    async def control(self, db: AsyncSession, run_id: str, action: str) -> None:
+        """Start, pause, resume, stop or step a run, or raise RunConflict if its status forbids it."""
+        async with self.lock(run_id):
+            run = await db.get(Run, run_id, populate_existing=True)
+            if run is None:
+                raise RunConflict(f"Cannot {action} this run: it was deleted.")
+            if run.status not in ALLOWED_IN[action]:
+                status = "not started" if run.status == RunStatus.PENDING else run.status.value
+                raise RunConflict(f"Cannot {action} this run: it is {status}.")
+            if run.status == RunStatus.RUNNING and run_id not in self._engines:
+                raise RunConflict(f"Cannot {action} this run: it is not going on in this server.")
+            if run_id in self._stepping and action != "stop":
+                raise RunConflict(f"Cannot {action} this run: it is in the middle of a step.")
+
+            if action == "start":
+                await self.start_run(db, run_id)
+            elif action == "pause":
+                await self.pause_run(run_id)
+            elif action == "resume":
+                await self.resume_run(db, run_id)
+            elif action == "stop":
+                await self.stop_run(run_id)
+                if run_id not in self._engines:  # paused before the server was restarted
+                    run.status = RunStatus.CANCELLED
+                    run.completed_at = datetime.now(timezone.utc)
+                    await db.commit()
+                    self._dispatch_event(run_id, "run_stopped", {"step": run.current_step})
+            else:
+                step = await self._begin_step(db, run)
+        if action == "step":  # without the lock: a step can take minutes, and stop must get through
+            await asyncio.wait({step})
+            if step.cancelled():
+                raise RunConflict("The run was stopped during the step.")
+            step.result()
 
     async def create_run(
         self,
@@ -128,6 +188,9 @@ class SimulationManager:
             # Attach datalake logger if enabled
             self._attach_datalake(run_id, scenario.name, run.seed, scenario.config)
 
+            run.status = RunStatus.RUNNING
+            await db.commit()
+
             # Start in background
             task = asyncio.create_task(engine.start())
             self._tasks[run_id] = task
@@ -145,6 +208,8 @@ class SimulationManager:
         engine = self._engines.get(run_id)
         if engine:
             run = await db.get(Run, run_id)
+            run.status = RunStatus.RUNNING
+            await db.commit()
             with backend_override(run.record.get("requested_backend")):
                 task = asyncio.create_task(engine.resume())
             self._tasks[run_id] = task
@@ -162,11 +227,24 @@ class SimulationManager:
         if task and not task.done():
             task.cancel()
 
-    async def step_run(self, run_id: str) -> None:
-        """Execute single step of a paused simulation"""
-        engine = self._engines.get(run_id)
-        if engine:
+    async def _begin_step(self, db: AsyncSession, run: Run) -> asyncio.Task:
+        """Start a single step of a paused run, as a task that stop_run can cancel"""
+        engine = self._engines.get(run.id)
+        if engine is None:  # paused before the server was restarted
+            engine = await self._load_engine(db, run.id)
+            engine.state = SimulationState.PAUSED
+
+        async def step() -> None:
             await engine.step_once()
+            if engine.max_steps and engine.current_step >= engine.max_steps:
+                await engine.start()  # no steps left, so this only completes the run
+
+        with backend_override(run.record.get("requested_backend")):
+            task = asyncio.create_task(step())
+        self._stepping.add(run.id)
+        task.add_done_callback(lambda _, run_id=run.id: self._stepping.discard(run_id))
+        self._tasks[run.id] = task
+        return task
 
     def get_engine(self, run_id: str) -> SimulationEngine | None:
         """Get engine for a run"""
@@ -227,6 +305,16 @@ class SimulationManager:
 
     async def resume_run_from_db(self, db: AsyncSession, run_id: str) -> SimulationEngine:
         """Resume a specific run by loading its state from the database"""
+        engine = await self._load_engine(db, run_id)
+        run = await db.get(Run, run_id)
+        run.status = RunStatus.RUNNING
+        await db.commit()
+        with backend_override(run.record.get("requested_backend")):
+            self._tasks[run_id] = asyncio.create_task(engine.start())
+        return engine
+
+    async def _load_engine(self, db: AsyncSession, run_id: str) -> SimulationEngine:
+        """Engine with the state a run has in the database, not going yet"""
         run = await db.get(Run, run_id)
         if not run:
             raise ValueError(f"Run {run_id} not found")
@@ -260,10 +348,6 @@ class SimulationManager:
 
             # Attach datalake logger if enabled
             self._attach_datalake(run_id, f"resumed-{run_id[:8]}")
-
-            # Start in background
-            task = asyncio.create_task(engine.start())
-            self._tasks[run_id] = task
 
         return engine
 

@@ -82,7 +82,7 @@ def test_install_health_checks_follow_compose_bind_address() -> None:
     assert "compose_env_value COMPOSE_BIND_ADDR" in text
     assert "compose_probe_host" in text
     assert 'backend_health_url="$(compose_url 8000 /health)"' in text
-    assert 'scenarios_url="$(compose_url 8000 /api/scenarios)"' in text
+    assert 'scenarios_url="$(compose_url 8000 /api/scenarios/)"' in text
     assert 'curl -sf "$backend_health_url"' in text
     assert "http://localhost:8000/health" not in text
 

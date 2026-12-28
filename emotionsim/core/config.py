@@ -10,8 +10,12 @@ class Settings(BaseSettings):
     app_name: str = "EmotionSim"
     debug: bool = False
 
-    # CORS: comma-separated origins allowed to call the API
+    # CORS: comma-separated origins allowed to call the API and to open its WebSocket
     cors_origins: str = "http://localhost:3000,http://localhost:5173"
+
+    # Host names the server answers to, comma-separated; localhost always works.
+    # Empty = any name, which lets a web page reach the API by DNS rebinding.
+    allowed_hosts: str = ""
 
     # Bind address for the API server (env var: API_HOST).
     # Loopback by default: the API permits anonymous (public-tenant) access and

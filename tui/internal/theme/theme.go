@@ -6,8 +6,7 @@ import (
 	"charm.land/lipgloss/v2"
 )
 
-// Catppuccin Mocha palette (see docs/tui-design-tokens.md).
-// 14 approved tokens — single source of truth for the whole TUI.
+// Catppuccin Mocha palette, the single source of colours for the whole TUI.
 var (
 	Bg        = lipgloss.Color("#1e1e2e")
 	Surface   = lipgloss.Color("#181825")
@@ -15,7 +14,7 @@ var (
 	Highest   = lipgloss.Color("#45475a")
 	Text      = lipgloss.Color("#cdd6f4")
 	Subtext   = lipgloss.Color("#a6adc8")
-	Muted     = lipgloss.Color("#6c7086")
+	Muted     = lipgloss.Color("#7f849c") // still 4.5:1 on Bg, for labels and notes
 	Dim       = lipgloss.Color("#585b70")
 	Primary   = lipgloss.Color("#89b4fa")
 	Secondary = lipgloss.Color("#cba6f7")
@@ -95,7 +94,7 @@ var StatusBar = lipgloss.NewStyle().
 
 // Key hint styles.
 var (
-	KeyHint = lipgloss.NewStyle().Foreground(Dim)
+	KeyHint = lipgloss.NewStyle().Foreground(Subtext)
 	KeyName = lipgloss.NewStyle().Bold(true).Foreground(Primary)
 )
 

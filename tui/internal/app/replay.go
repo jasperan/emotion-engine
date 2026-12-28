@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -10,608 +11,366 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/jasperan/emotion-engine/tui/internal/api"
 	"github.com/jasperan/emotion-engine/tui/internal/components"
+	"github.com/jasperan/emotion-engine/tui/internal/live"
+	"github.com/jasperan/emotion-engine/tui/internal/panels"
 	"github.com/jasperan/emotion-engine/tui/internal/theme"
 )
 
-// --- Message types ---
-
 type replayLoadedMsg struct {
-	run      *api.RunResponse
-	agents   []api.AgentStatus
-	messages []api.MessageResponse
-	err      error
+	runID string
+	data  sessionLoadedMsg
 }
 
-type replayStepMsg struct {
-	step *api.StepResponse
-	err  error
-}
+type replayTickMsg struct{ gen int }
 
-type replayTickMsg struct{}
+// replayPanel is what the right side of the replay shows.
+type replayPanel int
 
-// --- ReplayModel ---
+const (
+	replayPeople replayPanel = iota
+	replayMap
+	replayRelationships
+	replayNegotiations
+	replaySocial
+	replayNetwork
+	replayEvaluation
+	replayPanelCount
+)
 
-// ReplayModel is the replay screen for stepping through completed runs.
+const (
+	fastest = 250 * time.Millisecond
+	slowest = 5 * time.Second
+)
+
+// ReplayModel steps through the recorded steps of a run.
 type ReplayModel struct {
-	client      *api.Client
-	runID       string
-	run         *api.RunResponse
-	agents      []api.AgentStatus
-	steps       map[int]*api.StepResponse
-	messages    []api.MessageResponse
-	currentStep int
-	totalSteps  int
-	playing     bool
-	playSpeed   time.Duration
-	showDiff    bool
-	err         error
+	client *api.Client
+	runID  string
+	back   Screen
+
+	run      *api.RunResponse
+	title    string
+	agents   []api.AgentStatus
+	steps    []api.StepResponse
+	messages map[int][]api.MessageResponse
+	err      error
+
+	state *live.State // the run as it stood after steps[pos]
+	pos   int
+
+	playing  bool
+	gen      int // discards ticks scheduled before the last pause or speed change
+	speed    time.Duration
+	showDiff bool
+	panel    replayPanel
+	selected int
+	network  panels.NetworkMode
+	scroll   int
+	width    int
+	height   int
 }
 
 // NewReplayModel creates a new replay model for the given run ID.
 func NewReplayModel(client *api.Client, runID string) ReplayModel {
-	return ReplayModel{
-		client:    client,
-		runID:     runID,
-		steps:     make(map[int]*api.StepResponse),
-		playSpeed: time.Second,
-	}
+	return ReplayModel{client: client, runID: runID, back: ScreenHistory, speed: time.Second, state: live.New()}
 }
 
-// Init fetches run metadata, agents, and messages.
+// Init fetches the run's records.
 func (m ReplayModel) Init() tea.Cmd {
-	client := m.client
-	runID := m.runID
-	return func() tea.Msg {
-		run, err := client.GetRun(runID)
-		if err != nil {
-			return replayLoadedMsg{err: err}
-		}
-		agents, err := client.GetRunAgents(runID)
-		if err != nil {
-			return replayLoadedMsg{err: err}
-		}
-		messages, err := client.GetRunMessages(runID, 5000)
-		if err != nil {
-			return replayLoadedMsg{err: err}
-		}
-		return replayLoadedMsg{run: run, agents: agents, messages: messages}
-	}
+	client, runID := m.client, m.runID
+	return func() tea.Msg { return replayLoadedMsg{runID: runID, data: loadRun(client, runID)} }
 }
 
-// fetchStep returns a Cmd that fetches a single step by index.
-func (m ReplayModel) fetchStep(stepIndex int) tea.Cmd {
-	client := m.client
-	runID := m.runID
-	return func() tea.Msg {
-		steps, err := client.GetRunSteps(runID, stepIndex, 1)
-		if err != nil {
-			return replayStepMsg{err: err}
-		}
-		if len(steps) == 0 {
-			return replayStepMsg{err: fmt.Errorf("step %d not found", stepIndex)}
-		}
-		return replayStepMsg{step: &steps[0]}
-	}
-}
-
-// prefetchSteps returns cmds to fetch missing steps in the lookahead window.
-func (m ReplayModel) prefetchSteps(from, count int) []tea.Cmd {
-	var cmds []tea.Cmd
-	for i := 0; i < count; i++ {
-		idx := from + i
-		if idx >= m.totalSteps {
-			break
-		}
-		if _, ok := m.steps[idx]; !ok {
-			cmds = append(cmds, m.fetchStep(idx))
-		}
-	}
-	return cmds
-}
-
-// scheduleTick returns a Cmd that fires replayTickMsg after playSpeed.
-func (m ReplayModel) scheduleTick() tea.Cmd {
-	d := m.playSpeed
-	return tea.Tick(d, func(_ time.Time) tea.Msg {
-		return replayTickMsg{}
-	})
+// tick schedules the next automatic step.
+func (m ReplayModel) tick() tea.Cmd {
+	gen := m.gen
+	return tea.Tick(m.speed, func(time.Time) tea.Msg { return replayTickMsg{gen} })
 }
 
 // Update processes messages for the replay screen.
 func (m ReplayModel) Update(msg tea.Msg) (ReplayModel, tea.Cmd) {
 	switch msg := msg.(type) {
 	case replayLoadedMsg:
-		if msg.err != nil {
-			m.err = msg.err
+		if msg.runID != m.runID {
 			return m, nil
 		}
-		m.run = msg.run
-		m.agents = msg.agents
-		m.messages = msg.messages
-		m.totalSteps = msg.run.CurrentStep
-		m.currentStep = 0
-		return m, m.fetchStep(0)
-
-	case replayStepMsg:
-		if msg.err != nil {
-			// Non-fatal: step may just not exist yet.
+		if msg.data.err != nil {
+			m.err = msg.data.err
 			return m, nil
 		}
-		m.steps[msg.step.StepIndex] = msg.step
-		// Prefetch next 5.
-		cmds := m.prefetchSteps(msg.step.StepIndex+1, 5)
-		return m, tea.Batch(cmds...)
+		d := msg.data
+		m.run, m.title, m.agents, m.steps = d.run, d.title, d.agents, d.steps
+		m.messages = map[int][]api.MessageResponse{}
+		for _, x := range d.messages {
+			m.messages[x.StepIndex] = append(m.messages[x.StepIndex], x)
+		}
+		return m.seek(0), nil
 
 	case replayTickMsg:
-		if !m.playing {
+		if !m.playing || msg.gen != m.gen {
 			return m, nil
 		}
-		if m.currentStep >= m.totalSteps-1 {
+		m = m.seek(m.pos + 1)
+		if m.pos >= len(m.steps)-1 {
 			m.playing = false
 			return m, nil
 		}
-		m.currentStep++
-		var cmds []tea.Cmd
-		if _, ok := m.steps[m.currentStep]; !ok {
-			cmds = append(cmds, m.fetchStep(m.currentStep))
-		}
-		cmds = append(cmds, m.prefetchSteps(m.currentStep+1, 5)...)
-		cmds = append(cmds, m.scheduleTick())
-		return m, tea.Batch(cmds...)
+		return m, m.tick()
+
+	case tea.WindowSizeMsg:
+		m.width, m.height = msg.Width, msg.Height
 
 	case tea.KeyPressMsg:
 		return m.handleKey(msg)
 	}
-
 	return m, nil
 }
 
-// handleKey processes key input for the replay screen.
+// seek moves to a step. Everything shown is accumulated from step 1, so going
+// back rebuilds the state and going forward only adds the steps in between.
+func (m ReplayModel) seek(to int) ReplayModel {
+	if len(m.steps) == 0 {
+		return m
+	}
+	to = min(max(to, 0), len(m.steps)-1)
+	from := m.pos + 1
+	if m.state.StepsCounted == 0 || to < m.pos {
+		m.state = live.New()
+		m.state.SetAgents(m.agents)
+		m.state.Status, m.state.MaxSteps = m.run.Status, m.run.MaxSteps
+		from = 0
+	}
+	for i := from; i <= to; i++ {
+		m.state.Record(m.steps[i], m.messages[m.steps[i].StepIndex])
+	}
+	if to != m.pos {
+		m.scroll = 0
+	}
+	m.pos = to
+	return m
+}
+
 func (m ReplayModel) handleKey(msg tea.KeyPressMsg) (ReplayModel, tea.Cmd) {
-	switch msg.String() {
+	last := len(m.steps) - 1
+	jump := func(to int) (ReplayModel, tea.Cmd) {
+		m.playing = false
+		return m.seek(to), nil
+	}
+	switch k := msg.String(); k {
 	case "left", "h":
-		m.playing = false
-		if m.currentStep > 0 {
-			m.currentStep--
-			if _, ok := m.steps[m.currentStep]; !ok {
-				return m, m.fetchStep(m.currentStep)
-			}
-		}
-		return m, nil
-
+		return jump(m.pos - 1)
 	case "right", "l":
-		m.playing = false
-		if m.currentStep < m.totalSteps-1 {
-			m.currentStep++
-			if _, ok := m.steps[m.currentStep]; !ok {
-				return m, m.fetchStep(m.currentStep)
-			}
-		}
-		return m, nil
-
-	case "H":
-		m.playing = false
-		m.currentStep -= 5
-		if m.currentStep < 0 {
-			m.currentStep = 0
-		}
-		if _, ok := m.steps[m.currentStep]; !ok {
-			return m, m.fetchStep(m.currentStep)
-		}
-		return m, nil
-
-	case "L":
-		m.playing = false
-		m.currentStep += 5
-		if m.currentStep >= m.totalSteps {
-			m.currentStep = m.totalSteps - 1
-		}
-		if m.currentStep < 0 {
-			m.currentStep = 0
-		}
-		if _, ok := m.steps[m.currentStep]; !ok {
-			return m, m.fetchStep(m.currentStep)
-		}
-		return m, nil
-
+		return jump(m.pos + 1)
+	case "H", "shift+left":
+		return jump(m.pos - 5)
+	case "L", "shift+right":
+		return jump(m.pos + 5)
 	case "home":
-		m.playing = false
-		m.currentStep = 0
-		if _, ok := m.steps[0]; !ok {
-			return m, m.fetchStep(0)
-		}
-		return m, nil
-
+		return jump(0)
 	case "end":
-		m.playing = false
-		if m.totalSteps > 0 {
-			m.currentStep = m.totalSteps - 1
-		}
-		if _, ok := m.steps[m.currentStep]; !ok {
-			return m, m.fetchStep(m.currentStep)
-		}
-		return m, nil
+		return jump(last)
+	case "e":
+		m.panel = replayEvaluation
+		return jump(last)
 
 	// v2 renders the space key as "space", not " "; accept both.
 	case " ", "space":
-		if m.playing {
+		m.gen++
+		if m.playing = !m.playing; !m.playing || last < 1 {
 			m.playing = false
 			return m, nil
 		}
-		// Start playing.
-		m.playing = true
-		return m, m.scheduleTick()
-
+		if m.pos >= last {
+			m = m.seek(0) // play again from the start
+		}
+		return m, m.tick()
 	case "+", "=":
-		m.playSpeed /= 2
-		if m.playSpeed < 250*time.Millisecond {
-			m.playSpeed = 250 * time.Millisecond
-		}
-		return m, nil
-
+		return m.setSpeed(m.speed / 2)
 	case "-":
-		m.playSpeed *= 2
-		if m.playSpeed > 5*time.Second {
-			m.playSpeed = 5 * time.Second
-		}
-		return m, nil
+		return m.setSpeed(m.speed * 2)
 
 	case "d":
 		m.showDiff = !m.showDiff
-		return m, nil
-
-	case "e":
-		m.playing = false
-		if m.totalSteps > 0 {
-			m.currentStep = m.totalSteps - 1
+	case "tab":
+		m.panel = (m.panel + 1) % replayPanelCount
+	case "shift+tab":
+		m.panel = (m.panel - 1 + replayPanelCount) % replayPanelCount
+	case "n":
+		if m.panel == replayNetwork {
+			m.network = (m.network + 1) % panels.NetworkModes
 		}
-		if _, ok := m.steps[m.currentStep]; !ok {
-			return m, m.fetchStep(m.currentStep)
+		m.panel = replayNetwork
+	case "1", "2", "3", "4", "5", "6", "7", "8", "9":
+		if i := int(k[0] - '1'); i < len(m.state.People) {
+			m.selected, m.panel = i, replayRelationships
 		}
-		return m, nil
-
+	case "down", "j":
+		_, end := panels.Step(m.state, 0, replayLeft(m.width), m.height-3)
+		m.scroll = min(m.scroll+1, end)
+	case "up", "k":
+		m.scroll = max(m.scroll-1, 0)
 	case "q", "esc":
-		return m, func() tea.Msg {
-			return SwitchScreenMsg{Screen: ScreenHistory}
-		}
+		return m, switchTo(m.back)
 	}
-
 	return m, nil
+}
+
+func (m ReplayModel) setSpeed(d time.Duration) (ReplayModel, tea.Cmd) {
+	m.speed = min(max(d, fastest), slowest)
+	if !m.playing {
+		return m, nil
+	}
+	m.gen++
+	return m, m.tick()
 }
 
 // View renders the replay screen.
 func (m ReplayModel) View(width, height int) string {
 	if m.err != nil {
-		errMsg := theme.ErrorText.Render("Error loading replay: "+m.err.Error()) +
-			"\n\n" + theme.KeyName.Render("q/Esc") + theme.KeyHint.Render(" back")
-		return lipgloss.Place(width, height, lipgloss.Center, lipgloss.Center, errMsg)
+		return failure(width, height, "This run could not be opened", m.err)
 	}
-
 	if m.run == nil {
+		return lipgloss.Place(width, height, lipgloss.Center, lipgloss.Center, theme.MutedText.Render("Loading the recording..."))
+	}
+	if len(m.steps) == 0 {
 		return lipgloss.Place(width, height, lipgloss.Center, lipgloss.Center,
-			theme.MutedText.Render("Loading replay..."))
+			theme.MutedText.Render("This run has no recorded steps, so there is nothing to replay.")+
+				"\n\n"+theme.KeyName.Render("q/Esc")+theme.KeyHint.Render(" back"))
 	}
 
-	// Transport bar (top row).
-	transportBar := m.renderTransportBar(width)
-
-	// Hint bar (bottom row).
-	hintBar := m.renderHintBar(width)
-
-	// Available height for main content.
-	mainHeight := height - 2 // transport + hint
-
-	// Split main area 55/45.
-	leftWidth := (width * 55) / 100
-	rightWidth := width - leftWidth - 1 // -1 for separator
-
-	leftContent := m.renderReplayLeft(leftWidth, mainHeight)
-	rightContent := m.renderReplayRight(rightWidth, mainHeight)
-
-	mainArea := lipgloss.JoinHorizontal(lipgloss.Top,
-		lipgloss.NewStyle().Width(leftWidth).Height(mainHeight).Render(leftContent),
-		lipgloss.NewStyle().Width(1).Height(mainHeight).Foreground(theme.Muted).Render(strings.Repeat("│\n", mainHeight)),
-		lipgloss.NewStyle().Width(rightWidth).Height(mainHeight).Render(rightContent),
-	)
-
-	return lipgloss.JoinVertical(lipgloss.Left, transportBar, mainArea, hintBar)
-}
-
-// renderTransportBar renders the top transport control bar.
-func (m ReplayModel) renderTransportBar(width int) string {
-	playIcon := "▶"
-	if m.playing {
-		playIcon = "⏸"
-	}
-
-	total := m.totalSteps
-	if total == 0 {
-		total = 1
-	}
-	var pct float64
-	if total <= 1 {
-		pct = 0
-	} else {
-		pct = float64(m.currentStep) / float64(total-1)
-	}
-
-	const barWidth = 30
-	// Both halves keep theme.Text, which is the colour the bar already rendered
-	// in: it sits inside the StatusBar style, whose foreground is Text, and the
-	// old hand-rolled bar set no colour of its own. Replacing the renderer must
-	// not quietly recolour it.
-	progressBar := components.NewProgressBar(barWidth, theme.Text, theme.Text).ViewAs(pct)
-
-	speedStr := fmt.Sprintf("%.2fs/step", m.playSpeed.Seconds())
-
-	diffIndicator := ""
+	h := height - 3
+	lw := replayLeft(width)
+	rw := width - lw
+	var left string
 	if m.showDiff {
-		diffIndicator = "  " + theme.KeyName.Render("[DIFF]")
+		left = panels.Changes(m.state, lw, h)
+	} else {
+		left, _ = panels.Step(m.state, m.scroll, lw, h)
 	}
-
-	content := fmt.Sprintf(" %s  Step %d/%d  [%s] %d%%%s  Speed: %s",
-		playIcon,
-		m.currentStep+1,
-		total,
-		progressBar,
-		int(pct*100),
-		diffIndicator,
-		speedStr,
-	)
-
-	return theme.StatusBar.Width(width).Render(content)
+	body := lipgloss.JoinHorizontal(lipgloss.Top, left, m.right(rw, h))
+	foot := bar(" "+hintBar(width-2, footerBindingsForScreen(ScreenReplay)), width)
+	return m.transport(width) + "\n" + m.timeline(width) + "\n" + body + "\n" + foot
 }
 
-// renderHintBar renders the bottom key hint bar.
-func (m ReplayModel) renderHintBar(width int) string {
-	bar := hintBar(width, footerBindingsForScreen(ScreenReplay))
-	return theme.StatusBar.Width(width).Render(" " + bar)
+// replayLeft is the width of the step's story. In a small window the panels
+// need the larger half, because tables cannot wrap.
+func replayLeft(width int) int {
+	if width < wideFrom {
+		return width * 44 / 100
+	}
+	return width * 55 / 100
 }
 
-// renderReplayLeft renders the left panel: world state, actions, and messages.
-func (m ReplayModel) renderReplayLeft(width, height int) string {
-	var b strings.Builder
-
-	step := m.steps[m.currentStep]
-
-	// World state section.
-	b.WriteString(theme.Subtitle.Render("WORLD STATE") + "\n")
-	if step == nil {
-		b.WriteString(theme.MutedText.Render("  (loading...)") + "\n")
-	} else if m.showDiff && m.currentStep > 0 {
-		prevStep := m.steps[m.currentStep-1]
-		if prevStep != nil {
-			lines := computeDiff(prevStep.StateSnapshot, step.StateSnapshot, width-4)
-			for _, l := range lines {
-				b.WriteString("  " + l + "\n")
-			}
-		} else {
-			b.WriteString(theme.MutedText.Render("  (previous step not loaded)") + "\n")
-		}
-	} else {
-		keys := make([]string, 0, len(step.StateSnapshot))
-		for k := range step.StateSnapshot {
-			if !strings.HasPrefix(k, "_") {
-				keys = append(keys, k)
-			}
-		}
-		sort.Strings(keys)
-		for _, k := range keys {
-			v := fmt.Sprintf("%v", step.StateSnapshot[k])
-			if maxW := width - len(k) - 6; maxW > 0 && len(v) > maxW {
-				v = v[:maxW] + "…"
-			}
-			b.WriteString(fmt.Sprintf("  %s: %s\n",
-				theme.KeyName.Render(k),
-				theme.MutedText.Render(v),
-			))
-		}
-		if len(keys) == 0 {
-			b.WriteString(theme.MutedText.Render("  (no state)") + "\n")
-		}
+func (m ReplayModel) right(w, h int) string {
+	s := m.state
+	sel := min(m.selected, max(len(s.People)-1, 0))
+	switch m.panel {
+	case replayMap:
+		return panels.Map(s, w, h)
+	case replayRelationships:
+		return panels.Relationships(s, sel, w, h)
+	case replayNegotiations:
+		view, _ := panels.Negotiations(s, 0, w, h)
+		return view
+	case replaySocial:
+		return panels.Social(s, true, w, h)
+	case replayNetwork:
+		return panels.Network(s, m.network, w, h)
+	case replayEvaluation:
+		return m.evaluation(w, h)
 	}
-
-	b.WriteString("\n")
-
-	// Actions section.
-	b.WriteString(theme.Subtitle.Render("ACTIONS THIS STEP") + "\n")
-	if step == nil {
-		b.WriteString(theme.MutedText.Render("  (loading...)") + "\n")
-	} else if len(step.Actions) == 0 {
-		b.WriteString(theme.MutedText.Render("  (none)") + "\n")
-	} else {
-		for _, action := range step.Actions {
-			agentID := fmt.Sprintf("%v", action["agent_id"])
-			agentName := m.agentNameByID(agentID)
-			actionType := fmt.Sprintf("%v", action["action_type"])
-			b.WriteString(fmt.Sprintf("  • %s %s\n",
-				theme.KeyName.Render(agentName),
-				theme.MutedText.Render(actionType),
-			))
-		}
-	}
-
-	b.WriteString("\n")
-
-	// Messages section.
-	b.WriteString(theme.Subtitle.Render("MESSAGES") + "\n")
-	stepMsgs := m.messagesAtStep(m.currentStep)
-	if len(stepMsgs) == 0 {
-		b.WriteString(theme.MutedText.Render("  (none at this step)") + "\n")
-	} else {
-		for _, msg := range stepMsgs {
-			sender := "(env)"
-			if msg.FromAgentID != nil {
-				sender = m.agentNameByID(*msg.FromAgentID)
-			}
-			content := msg.Content
-			maxContentWidth := width - len(sender) - 6
-			if maxContentWidth < 10 {
-				maxContentWidth = 10
-			}
-			if len(content) > maxContentWidth {
-				content = content[:maxContentWidth] + "…"
-			}
-			b.WriteString(fmt.Sprintf("  %s: %s\n",
-				theme.AgentName.Render(sender),
-				theme.TokenText.Render(content),
-			))
-		}
-	}
-
-	return b.String()
+	worldH := panels.WorldHeight(s, w, h)
+	return panels.PeopleTable(s, w, h-worldH) + "\n" + panels.World(s, w, worldH)
 }
 
-// renderReplayRight renders the right panel: agents, evaluation, metrics.
-func (m ReplayModel) renderReplayRight(width, height int) string {
-	var b strings.Builder
-
-	// Agents section.
-	b.WriteString(theme.Subtitle.Render("AGENTS") + "\n")
-	if len(m.agents) == 0 {
-		b.WriteString(theme.MutedText.Render("  (none)") + "\n")
-	} else {
-		for _, agent := range m.agents {
-			if agent.Role != "human" {
-				continue
-			}
-			loc := "-"
-			hp := "-"
-			stress := "-"
-			if ds := agent.DynamicState; ds != nil {
-				if v, ok := ds["location"]; ok {
-					loc = fmt.Sprintf("%v", v)
-				}
-				if v, ok := ds["health"]; ok {
-					hp = fmt.Sprintf("%.0f%%", toFloat(v)*100)
-				}
-				if v, ok := ds["stress"]; ok {
-					stress = fmt.Sprintf("%.0f%%", toFloat(v)*100)
-				}
-			}
-			nameStr := agent.Name
-			if len(nameStr) > 14 {
-				nameStr = nameStr[:14]
-			}
-			locStr := loc
-			if len(locStr) > 12 {
-				locStr = locStr[:12]
-			}
-			b.WriteString(fmt.Sprintf("  %-14s  %-12s  HP:%s Stress:%s\n",
-				theme.AgentName.Render(nameStr),
-				theme.MutedText.Render(locStr),
-				theme.TokenText.Render(hp),
-				theme.TokenText.Render(stress),
-			))
-		}
+// transport is the top line: which run, where in it, and how fast it plays.
+func (m ReplayModel) transport(width int) string {
+	state := "paused"
+	if m.playing {
+		state = "playing"
 	}
-
-	b.WriteString("\n")
-
-	// Evaluation section (last step only).
-	isLastStep := m.totalSteps > 0 && m.currentStep == m.totalSteps-1
-	if isLastStep && m.run != nil && len(m.run.Evaluation) > 0 {
-		b.WriteString(theme.Subtitle.Render("EVALUATION") + "\n")
-		keys := sortedKeys(m.run.Evaluation)
-		for _, k := range keys {
-			v := fmt.Sprintf("%v", m.run.Evaluation[k])
-			if maxW := width - len(k) - 6; maxW > 0 && len(v) > maxW {
-				v = v[:maxW] + "…"
-			}
-			b.WriteString(fmt.Sprintf("  %s: %s\n",
-				theme.KeyName.Render(k),
-				theme.MutedText.Render(v),
-			))
-		}
-		b.WriteString("\n")
+	id := "#" + shortID(m.runID)
+	if m.title != "" {
+		id = m.title + " " + id
 	}
-
-	// Metrics section.
-	if m.run != nil && len(m.run.Metrics) > 0 {
-		b.WriteString(theme.Subtitle.Render("METRICS") + "\n")
-		keys := sortedKeys(m.run.Metrics)
-		for _, k := range keys {
-			v := fmt.Sprintf("%v", m.run.Metrics[k])
-			if maxW := width - len(k) - 6; maxW > 0 && len(v) > maxW {
-				v = v[:maxW] + "…"
-			}
-			b.WriteString(fmt.Sprintf("  %s: %s\n",
-				theme.KeyName.Render(k),
-				theme.MutedText.Render(v),
-			))
-		}
-	}
-
-	return b.String()
+	left := " " + theme.Title.Render(id) + "  " + theme.HazardMedium.Render("replay") + "  " +
+		fmt.Sprintf("step %d of %d", m.steps[m.pos].StepIndex, m.steps[len(m.steps)-1].StepIndex)
+	right := theme.MutedText.Render(fmt.Sprintf("%s, %.2g s per step ", state, m.speed.Seconds()))
+	return bar(components.Sides(left, right, width), width)
 }
 
-// computeDiff computes a styled diff between two world state snapshots.
-// Returns a slice of styled lines (added, changed, removed).
-func computeDiff(prev, curr map[string]interface{}, lineWidth int) []string {
-	added := lipgloss.NewStyle().Foreground(theme.Accent)
-	changed := lipgloss.NewStyle().Foreground(theme.Warning)
-	removed := lipgloss.NewStyle().Foreground(theme.Danger)
+// timeline draws the average stress of every step and marks the current one.
+func (m ReplayModel) timeline(width int) string {
+	label := " average stress "
+	room := width - len(label) - 8
+	n := len(m.steps)
+	cols := min(n, room)
+	var sb strings.Builder
+	at := m.pos * cols / n
+	for i := 0; i < cols; i++ {
+		// Several steps share a column on long runs; the highest one shows.
+		peak := -1.0
+		for j := i * n / cols; j < max((i+1)*n/cols, i*n/cols+1); j++ {
+			if v, ok := m.steps[j].StepMetrics["avg_stress"].(float64); ok {
+				peak = math.Max(peak, v)
+			}
+		}
+		glyph := " "
+		if peak >= 0 {
+			glyph = string([]rune("▁▂▃▄▅▆▇█")[min(int(peak/10*8), 7)])
+		}
+		st := theme.MutedText
+		switch {
+		case i == at:
+			st = lipgloss.NewStyle().Foreground(theme.Bg).Background(theme.Primary)
+		case i < at:
+			st = theme.Subtitle
+		}
+		sb.WriteString(st.Render(glyph))
+	}
+	now := ""
+	if v, ok := m.steps[m.pos].StepMetrics["avg_stress"].(float64); ok {
+		now = fmt.Sprintf(" %.1f/10", v)
+	}
+	return components.Pad(theme.MutedText.Render(label)+sb.String()+theme.TokenText.Render(now), width)
+}
 
+// evaluation shows what the evaluator wrote when the run ended.
+func (m ReplayModel) evaluation(w, h int) string {
+	iw, _ := components.BoxInner(w, h)
+	ev := m.run.Evaluation
 	var lines []string
-
-	// Added and changed keys.
-	keys := sortedKeys(curr)
-	for _, k := range keys {
-		if strings.HasPrefix(k, "_") {
-			continue
-		}
-		currVal := fmt.Sprintf("%v", curr[k])
-		if prevVal, ok := prev[k]; !ok {
-			lines = append(lines, added.Render(fmt.Sprintf("+ %s: %s", k, currVal)))
-		} else {
-			prevStr := fmt.Sprintf("%v", prevVal)
-			if prevStr != currVal {
-				lines = append(lines, changed.Render(fmt.Sprintf("~ %s: %s -> %s", k, prevStr, currVal)))
-			}
+	if e, ok := ev["error"].(string); ok && e != "" {
+		lines = append(lines, components.Styled(components.Wrap("The evaluation failed: "+live.Clean(e), iw), theme.ErrorText)...)
+	}
+	if scores, ok := ev["scores"].(map[string]interface{}); ok && len(scores) > 0 {
+		lines = append(lines, theme.Subtitle.Render("Scores"))
+		for _, k := range sortedKeys(scores) {
+			lines = append(lines, components.Sides(theme.TokenText.Render(live.Words(k)), fmt.Sprint(scores[k]), iw))
 		}
 	}
-
-	// Removed keys.
-	prevKeys := sortedKeys(prev)
-	for _, k := range prevKeys {
-		if strings.HasPrefix(k, "_") {
+	if s, ok := ev["narrative"].(string); ok && s != "" {
+		lines = append(lines, "", theme.Subtitle.Render("Narrative"))
+		lines = append(lines, components.Styled(components.Wrap(live.Clean(s), iw), theme.TokenText)...)
+	}
+	for _, k := range []string{"highlights", "concerns", "recommendations"} {
+		list, _ := ev[k].([]interface{})
+		if len(list) == 0 {
 			continue
 		}
-		if _, ok := curr[k]; !ok {
-			lines = append(lines, removed.Render(fmt.Sprintf("- %s", k)))
+		lines = append(lines, "", theme.Subtitle.Render(strings.ToUpper(k[:1])+k[1:]))
+		for _, x := range list {
+			lines = append(lines, components.Styled(components.Wrap("- "+live.Clean(fmt.Sprint(x)), iw), theme.TokenText)...)
 		}
 	}
-
 	if len(lines) == 0 {
-		lines = append(lines, lipgloss.NewStyle().Foreground(theme.Muted).Render("(no changes)"))
-	}
-
-	return lines
-}
-
-// messagesAtStep filters messages that belong to the given step index.
-func (m ReplayModel) messagesAtStep(step int) []api.MessageResponse {
-	var result []api.MessageResponse
-	for _, msg := range m.messages {
-		if msg.StepIndex == step {
-			result = append(result, msg)
+		why := "The evaluator returned nothing for this run."
+		if m.run.Status != "completed" {
+			why = "Runs are only evaluated when they complete; this one is " + m.run.Status + "."
 		}
+		lines = components.Styled(components.Wrap(why, iw), theme.MutedText)
 	}
-	return result
-}
-
-// agentNameByID looks up an agent's name by ID.
-func (m ReplayModel) agentNameByID(id string) string {
-	for _, a := range m.agents {
-		if a.ID == id {
-			return a.Name
-		}
-	}
-	// Return truncated ID as fallback.
-	if len(id) > 8 {
-		return id[:8]
-	}
-	return id
+	return components.Box(theme.Subtitle.Render("Evaluation"), "", lines, w, h, theme.Dim)
 }
 
 // sortedKeys returns the keys of a map in sorted order.
@@ -622,19 +381,4 @@ func sortedKeys(m map[string]interface{}) []string {
 	}
 	sort.Strings(keys)
 	return keys
-}
-
-// toFloat converts an interface{} to float64 best-effort.
-func toFloat(v interface{}) float64 {
-	switch val := v.(type) {
-	case float64:
-		return val
-	case float32:
-		return float64(val)
-	case int:
-		return float64(val)
-	case int64:
-		return float64(val)
-	}
-	return 0
 }

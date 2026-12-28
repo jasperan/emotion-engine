@@ -1,12 +1,9 @@
 package components
 
 import (
-	"fmt"
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/jasperan/emotion-engine/tui/internal/theme"
 )
 
 const (
@@ -17,7 +14,7 @@ const (
 
 var sparkRunes = []rune(sparkChars)
 
-// ThroughputTracker tracks token throughput using a ring buffer of 1-second buckets.
+// ThroughputTracker tracks how much text the models are writing, using a ring buffer of 1-second buckets.
 type ThroughputTracker struct {
 	mu      sync.Mutex
 	buckets [bucketCount]int
@@ -30,14 +27,14 @@ func NewThroughputTracker() *ThroughputTracker {
 	return &ThroughputTracker{}
 }
 
-// Add records token production.
-func (t *ThroughputTracker) Add(tokenCount int) {
+// Add records an amount of output.
+func (t *ThroughputTracker) Add(amount int) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
 	now := time.Now().Unix()
 	t.advance(now)
-	t.buckets[t.head] += tokenCount
+	t.buckets[t.head] += amount
 }
 
 // advance moves the head forward to the current second, zeroing skipped buckets.
@@ -67,7 +64,7 @@ func (t *ThroughputTracker) advance(now int64) {
 	}
 }
 
-// CurrentRate returns the average tokens per second over the last rateWindowSecs seconds.
+// CurrentRate returns the average amount per second over the last rateWindowSecs seconds.
 func (t *ThroughputTracker) CurrentRate() float64 {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -129,18 +126,4 @@ func (t *ThroughputTracker) Sparkline(width int) string {
 	}
 
 	return sb.String()
-}
-
-// RenderThroughput renders the throughput display with sparkline and rate.
-func RenderThroughput(t *ThroughputTracker, width int) string {
-	rate := t.CurrentRate()
-	sparkWidth := width - 20
-	if sparkWidth < 5 {
-		sparkWidth = 5
-	}
-
-	spark := t.Sparkline(sparkWidth)
-	rateStr := theme.Throughput.Render(fmt.Sprintf("%.1f tok/s", rate))
-
-	return fmt.Sprintf("%s %s", spark, rateStr)
 }

@@ -210,8 +210,8 @@ func TestLauncherSubmitsValidForm(t *testing.T) {
 	if m.answers.seed != "7" {
 		t.Errorf("seed bound value = %q, want %q", m.answers.seed, "7")
 	}
-	if m.answers.provider != "vllm" {
-		t.Errorf("provider bound value = %q, want the vllm default", m.answers.provider)
+	if m.answers.provider != serverDefault {
+		t.Errorf("provider bound value = %q, want the backend's own choice", m.answers.provider)
 	}
 
 	// The screen dispatches the run on the next message it processes; hand it
@@ -232,6 +232,16 @@ func TestLauncherSubmitsValidForm(t *testing.T) {
 	}
 	if m.err == nil {
 		t.Fatal("expected the failed run request to surface an error")
+	}
+
+	// A submitted form stays submitted. Left in place, the next key of any kind
+	// would launch again.
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	if m.launching {
+		t.Error("a key after a failed launch started another one")
+	}
+	if m.answers.maxSteps != "10" || m.answers.seed != "7" {
+		t.Errorf("the answers were lost with the failed launch: %+v", *m.answers)
 	}
 }
 
@@ -306,7 +316,7 @@ func TestLauncherRendersProviderChoices(t *testing.T) {
 	m = focusFirstField(m)
 
 	out := m.View(100, 30)
-	for _, want := range []string{"vLLM (default)", "Ollama", "OpenAI/OCA"} {
+	for _, want := range []string{"Backend default", "vLLM", "Ollama", "OpenAI/OCA"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("provider picker is missing %q: %q", want, out)
 		}

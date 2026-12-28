@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -9,6 +10,8 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/harmonica"
 	"github.com/jasperan/emotion-engine/tui/internal/api"
+	"github.com/jasperan/emotion-engine/tui/internal/backend"
+	"github.com/jasperan/emotion-engine/tui/internal/components"
 	"github.com/jasperan/emotion-engine/tui/internal/theme"
 )
 
@@ -26,44 +29,45 @@ const banner = ` ███████╗███╗   ███╗ ███�
       ╚══════╝╚═╝  ╚═══╝ ╚═════╝ ╚═╝╚═╝  ╚═══╝╚══════╝`
 
 const compactBanner = `Emotion Engine
-Multi-Agent Simulation`
+People in a disaster, step by step`
 
 // --- Messages ---
 
 type connectionCheckMsg struct {
 	err           error
 	scenarioCount int
+	modelReady    bool // the vLLM server started here answers
 }
 
 type fadeTickMsg time.Time
 type retryTickMsg struct{}
+
+// retryEvery is how often an unreachable backend is tried again. There is no
+// limit: whoever starts a backend in another window should not have to come
+// back and press a key.
+const retryEvery = 2 * time.Second
 
 // --- Model ---
 
 // SplashModel implements the splash/connection screen.
 type SplashModel struct {
 	client        *api.Client
+	opts          Options
 	connected     bool
-	checking      bool
-	errMsg        string
+	modelReady    bool
+	err           error
 	scenarioCount int
 	opacity       float64
 	velocity      float64
 	spring        harmonica.Spring
-	done          bool
-	version       string
-	retryCount    int
-	maxRetries    int
 }
 
 // NewSplashModel creates a fresh splash screen model.
-func NewSplashModel(client *api.Client, version string) SplashModel {
+func NewSplashModel(client *api.Client, opts Options) SplashModel {
 	return SplashModel{
-		client:     client,
-		opacity:    0,
-		spring:     harmonica.NewSpring(harmonica.FPS(60), 5.0, 0.4),
-		version:    version,
-		maxRetries: 10,
+		client: client,
+		opts:   opts,
+		spring: harmonica.NewSpring(harmonica.FPS(60), 5.0, 0.4),
 	}
 }
 
@@ -79,30 +83,17 @@ func (m SplashModel) Init() tea.Cmd {
 func (m SplashModel) Update(msg tea.Msg) (SplashModel, tea.Cmd) {
 	switch msg := msg.(type) {
 	case connectionCheckMsg:
-		m.checking = false
-		if msg.err != nil {
-			m.connected = false
-			m.errMsg = msg.err.Error()
-			// Auto-retry after 3 seconds if under the limit
-			if m.retryCount < m.maxRetries {
-				return m, tea.Tick(3*time.Second, func(t time.Time) tea.Msg {
-					return retryTickMsg{}
-				})
-			}
-		} else {
-			m.connected = true
-			m.errMsg = ""
+		m.err, m.connected, m.modelReady = msg.err, msg.err == nil, msg.modelReady
+		if m.connected {
 			m.scenarioCount = msg.scenarioCount
 		}
-		return m, nil
+		if m.connected && (m.modelReady || !m.opts.VLLM.Running()) {
+			return m, nil
+		}
+		return m, tea.Tick(retryEvery, func(time.Time) tea.Msg { return retryTickMsg{} })
 
 	case retryTickMsg:
-		if !m.connected && m.retryCount < m.maxRetries {
-			m.retryCount++
-			m.checking = true
-			return m, m.checkConnection()
-		}
-		return m, nil
+		return m, m.checkConnection()
 
 	case fadeTickMsg:
 		if m.opacity < 1.0 {
@@ -118,15 +109,12 @@ func (m SplashModel) Update(msg tea.Msg) (SplashModel, tea.Cmd) {
 		switch msg.String() {
 		case "enter":
 			if m.connected {
-				return m, func() tea.Msg {
-					return SwitchScreenMsg{Screen: ScreenScenarios}
-				}
+				return m, switchTo(ScreenScenarios)
 			}
-		case "r":
-			m.checking = true
-			m.errMsg = ""
-			m.retryCount = 0
-			return m, m.checkConnection()
+		case "h":
+			if m.connected {
+				return m, switchTo(ScreenHistory)
+			}
 		case "q":
 			return m, tea.Quit
 		}
@@ -137,54 +125,85 @@ func (m SplashModel) Update(msg tea.Msg) (SplashModel, tea.Cmd) {
 
 // View renders the splash screen.
 func (m SplashModel) View(width, height int) string {
-	renderedBanner := renderSplashBanner(m.opacity, width, height)
-
-	// Status line
-	var status string
-	if m.checking {
-		if m.retryCount > 0 {
-			status = theme.MutedText.Render(fmt.Sprintf("⟳ Retrying connection (%d/%d)...", m.retryCount, m.maxRetries))
-		} else {
-			status = theme.MutedText.Render("⟳ Connecting to backend...")
+	w := min(width-4, 84)
+	parts := []string{renderSplashBanner(m.opacity, width, height), "", m.status(w)}
+	add := func(st lipgloss.Style, lines ...string) {
+		for _, l := range lines {
+			parts = append(parts, components.Styled(components.Wrap(l, w), st)...)
 		}
-	} else if m.connected {
-		status = theme.StatusActive.Render(theme.StatusDot) + " " +
-			theme.Title.Render(fmt.Sprintf("Connected — %d scenarios available", m.scenarioCount))
-	} else if m.errMsg != "" {
-		if m.retryCount < m.maxRetries {
-			status = theme.StatusError.Render(theme.StatusDot) + " " +
-				theme.ErrorText.Render("Connection failed, retrying...")
-		} else {
-			status = theme.StatusError.Render(theme.StatusDot) + " " +
-				theme.ErrorText.Render("Connection failed: "+trimVisible(m.errMsg, width-24))
+	}
+	if help := m.guidance(); len(help) > 0 {
+		parts = append(parts, "")
+		add(theme.TokenText, help...)
+	}
+	if line := m.model(); line != "" {
+		parts = append(parts, "")
+		add(theme.HazardMedium, line)
+	}
+	if len(m.opts.Notes) > 0 {
+		parts = append(parts, "")
+		add(theme.MutedText, m.opts.Notes...)
+	}
+	parts = append(parts, "", hintBar(width, SplashHintBindings(m.connected)), "",
+		theme.MutedText.Render(strings.TrimPrefix("v"+m.opts.Version, "vdev")))
+	return lipgloss.Place(width, height, lipgloss.Center, lipgloss.Center, lipgloss.JoinVertical(lipgloss.Center, parts...))
+}
+
+// status is the one line that says whether the program can be used yet.
+func (m SplashModel) status(w int) string {
+	dot := func(st lipgloss.Style, s string) string {
+		return st.Render(theme.StatusDot) + " " + theme.Title.Render(components.Cut(s, w-2))
+	}
+	own := m.opts.Backend
+	switch {
+	case m.connected && m.scenarioCount == 1:
+		return dot(theme.StatusActive, "Connected, 1 scenario")
+	case m.connected:
+		return dot(theme.StatusActive, fmt.Sprintf("Connected, %d scenarios", m.scenarioCount))
+	case own.Failed():
+		return dot(theme.StatusError, "The backend stopped right after it was started")
+	case own.Running():
+		return dot(theme.HazardMedium, fmt.Sprintf("Starting the backend, %s so far", own.Uptime()))
+	case m.err == nil:
+		return dot(theme.StatusIdle, "Connecting to "+m.client.BaseURL())
+	case errors.Is(m.err, api.ErrNotBackend):
+		return dot(theme.StatusError, "The service at "+m.client.BaseURL()+" is not EmotionSim")
+	}
+	return dot(theme.StatusError, "No backend at "+m.client.BaseURL()+", trying again")
+}
+
+// guidance is what to do about a backend that is not there.
+func (m SplashModel) guidance() []string {
+	own := m.opts.Backend
+	switch {
+	case m.connected:
+		return nil
+	case own.Failed():
+		return []string{own.LastLine(), "Full log: " + own.LogPath(), "If a Python package is missing: pip install -e . in the repository, or choose an interpreter with --python."}
+	case own.Running():
+		return []string{"Log: " + own.LogPath()}
+	case errors.Is(m.err, api.ErrNotBackend):
+		return []string{"Give the right address with --server http://host:port.", "Without --server, a backend is started on a free port."}
+	case m.err != nil:
+		return []string{
+			"Check it: curl " + m.client.HealthURL(),
+			"Start one: docker compose up -d oracle-db backend",
+			"Or connect elsewhere: emotionsim-tui --server http://host:port",
 		}
-	} else {
-		status = theme.MutedText.Render("Waiting...")
 	}
+	return nil
+}
 
-	hints := hintBar(width, SplashHintBindings(m.connected))
-
-	versionLine := theme.MutedText.Render("v" + m.version)
-	guidance := m.connectionGuidance(width)
-
-	parts := []string{
-		renderedBanner,
-		"",
-		status,
+// model reports on a vLLM server started for this session.
+func (m SplashModel) model() string {
+	v := m.opts.VLLM
+	switch {
+	case v.Failed():
+		return "vLLM stopped: " + v.LastLine() + " Full log: " + v.LogPath()
+	case v.Running() && !m.modelReady:
+		return fmt.Sprintf("vLLM is loading its model, %s so far. Runs started before it is ready will fail.", v.Uptime())
 	}
-	if guidance != "" {
-		parts = append(parts, "", guidance)
-	}
-	parts = append(parts,
-		"",
-		hints,
-		"",
-		versionLine,
-	)
-
-	content := lipgloss.JoinVertical(lipgloss.Center, parts...)
-
-	return lipgloss.Place(width, height, lipgloss.Center, lipgloss.Center, content)
+	return ""
 }
 
 func renderSplashBanner(opacity float64, width, height int) string {
@@ -195,66 +214,23 @@ func renderSplashBanner(opacity float64, width, height int) string {
 	}
 	bannerColor := lerpColor("#181825", "#89b4fa", opacity)
 	bannerStyle := lipgloss.NewStyle().Foreground(lipgloss.Color(bannerColor))
-	if width < 88 || height < 24 {
+	if width < 88 || height < 30 {
 		return bannerStyle.Bold(true).Render(compactBanner)
 	}
 	return bannerStyle.Render(banner)
 }
 
-func (m SplashModel) connectionGuidance(width int) string {
-	if m.connected || m.errMsg == "" {
-		return ""
-	}
-
-	healthURL := "http://localhost:8000/health"
-	if m.client != nil && m.client.HealthURL() != "" {
-		healthURL = m.client.HealthURL()
-	}
-
-	lines := []string{
-		fmt.Sprintf("Backend health: curl %s", healthURL),
-		"Start Docker backend: docker compose up -d oracle-db backend",
-		"Remote backend: emotionsim-tui --server http://host:8000",
-		"Models: ollama serve; ollama pull qwen3.5:4b; or vLLM :8010",
-	}
-	if width > 0 && width < 72 {
-		lines = []string{
-			fmt.Sprintf("Check: curl %s", healthURL),
-			"Start: docker compose up -d backend",
-			"Models: Ollama :11434 or vLLM :8010",
-		}
-	}
-	return theme.MutedText.Render(strings.Join(lines, "\n"))
-}
-
-func trimVisible(s string, maxWidth int) string {
-	if maxWidth <= 0 || lipgloss.Width(s) <= maxWidth {
-		return s
-	}
-	runes := []rune(s)
-	if maxWidth <= 1 {
-		return string(runes[:1])
-	}
-	if len(runes) <= maxWidth {
-		return s
-	}
-	return string(runes[:maxWidth-1]) + "~"
-}
-
 // --- Commands ---
 
 func (m SplashModel) checkConnection() tea.Cmd {
-	client := m.client
+	client, vllm, address := m.client, m.opts.VLLM, m.opts.VLLMURL
 	return func() tea.Msg {
-		err := client.Ping()
-		if err != nil {
-			return connectionCheckMsg{err: err}
+		ready := vllm.Running() && backend.Answers(address+"/health")
+		if err := client.Ping(); err != nil {
+			return connectionCheckMsg{err: err, modelReady: ready}
 		}
 		scenarios, err := client.ListScenarios()
-		if err != nil {
-			return connectionCheckMsg{err: err}
-		}
-		return connectionCheckMsg{scenarioCount: len(scenarios)}
+		return connectionCheckMsg{err: err, scenarioCount: len(scenarios), modelReady: ready}
 	}
 }
 

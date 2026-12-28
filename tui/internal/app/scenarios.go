@@ -2,12 +2,16 @@ package app
 
 import (
 	"fmt"
+	"regexp"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/jasperan/emotion-engine/tui/internal/api"
+	"github.com/jasperan/emotion-engine/tui/internal/components"
 	"github.com/jasperan/emotion-engine/tui/internal/huhstyle"
+	"github.com/jasperan/emotion-engine/tui/internal/live"
 	"github.com/jasperan/emotion-engine/tui/internal/theme"
 )
 
@@ -32,7 +36,31 @@ type scenarioSelection struct {
 // option is a single line, so the count joins the label and the description is
 // rendered beneath the form for the option under the cursor.
 func scenarioOptionLabel(s api.ScenarioResponse) string {
-	return fmt.Sprintf("%s (%d agents)", s.Name, len(s.AgentTemplates))
+	return scenarioName(s.Name) + "  (" + people(s) + ")"
+}
+
+// agentCount matches the head count the built-in scenarios carry in their name.
+var agentCount = regexp.MustCompile(` \(\d+ agents?\)$`)
+
+// scenarioName is a scenario's name without that head count, which the screens
+// show themselves.
+func scenarioName(name string) string {
+	return agentCount.ReplaceAllString(live.Clean(name), "")
+}
+
+// people counts the humans in a scenario. The templates also hold the
+// environment, which nobody would call a person.
+func people(s api.ScenarioResponse) string {
+	n := 0
+	for _, t := range s.AgentTemplates {
+		if role, _ := t["role"].(string); role == "" || role == "human" {
+			n++
+		}
+	}
+	if n == 1 {
+		return "1 person"
+	}
+	return fmt.Sprintf("%d people", n)
 }
 
 // buildScenarioForm builds the scenario browser as a huh form.
@@ -70,6 +98,8 @@ type ScenarioModel struct {
 	form      *huh.Form
 	selectF   *huh.Select[string]
 	loaded    bool
+	readOnly  bool
+	notice    string
 	err       error
 
 	// width and height are the last size reported by tea.WindowSizeMsg. The
@@ -119,6 +149,26 @@ func (m ScenarioModel) Update(msg tea.Msg) (ScenarioModel, tea.Cmd) {
 		// Still delegated to the form below, which is what rebuilds its content.
 
 	case tea.KeyPressMsg:
+		m.notice = ""
+		if m.err != nil || len(m.scenarios) == 0 {
+			// There is no form to take keys, but leaving must still work.
+			switch msg.String() {
+			case "h":
+				return m, switchTo(ScreenHistory)
+			case "a":
+				return m, switchTo(ScreenAnalytics)
+			case "r":
+				m.err, m.loaded = nil, false
+				return m, m.Init()
+			case "q", "esc":
+				return m, switchTo(ScreenSplash)
+			}
+			return m, nil
+		}
+		if m.readOnly && msg.String() == "enter" && m.selectF != nil && !m.selectF.GetFiltering() {
+			m.notice = "This is a read-only session: h opens past and running runs."
+			return m, nil
+		}
 		// The Select owns every key while its "/" filter is capturing input, so
 		// the screen bindings only apply once filtering has stopped.
 		if m.selectF != nil && !m.selectF.GetFiltering() {
@@ -179,23 +229,35 @@ func (m ScenarioModel) hoveredScenario() (api.ScenarioResponse, bool) {
 // View renders the scenario browser.
 func (m ScenarioModel) View(width, height int) string {
 	if m.err != nil {
-		errView := theme.ErrorText.Render("Failed to load scenarios: "+m.err.Error()) +
-			"\n\n" + theme.KeyName.Render("q/Esc") + theme.KeyHint.Render(" back")
-		return lipgloss.Place(width, height, lipgloss.Center, lipgloss.Center, errView)
+		return failure(width, height, "The scenarios could not be loaded", m.err)
 	}
 	if !m.loaded {
 		return lipgloss.Place(width, height, lipgloss.Center, lipgloss.Center,
 			theme.MutedText.Render("Loading scenarios..."))
 	}
+	if len(m.scenarios) == 0 {
+		return lipgloss.Place(width, height, lipgloss.Center, lipgloss.Center, lipgloss.JoinVertical(lipgloss.Center,
+			theme.Title.Render("This backend has no scenarios"),
+			theme.MutedText.Render("Add the built-in ones with: emotionsim scenarios --create-builtin"),
+			"", theme.KeyName.Render("r")+theme.KeyHint.Render(" look again  ")+theme.KeyName.Render("q/Esc")+theme.KeyHint.Render(" back")))
+	}
 
 	contentWidth := formContentWidth(width)
 
-	body := trimFormPad(m.form.View())
-	if s, ok := m.hoveredScenario(); ok && s.Description != "" {
-		body += "\n\n" + theme.MutedText.Width(contentWidth).Render(s.Description)
+	form := trimFormPad(m.form.View())
+	// The description takes the rows the list leaves and no more, so a long one
+	// cannot push the frame of the list off the screen.
+	body := form
+	if room := height - 1 - lipgloss.Height(form) - 1; room > 0 {
+		if s, ok := m.hoveredScenario(); ok && s.Description != "" {
+			lines := components.WrapMax(live.Clean(s.Description), contentWidth, room)
+			body = lipgloss.JoinVertical(lipgloss.Left, body, "", theme.TokenText.Render(strings.Join(lines, "\n")))
+		}
 	}
 
-	hints := hintBar(width, footerBindingsForScreen(ScreenScenarios))
-
-	return lipgloss.Place(width, height-2, lipgloss.Center, lipgloss.Center, body) + "\n" + hints
+	foot := " " + hintBar(width-2, footerBindingsForScreen(ScreenScenarios))
+	if m.notice != "" {
+		foot = " " + theme.HazardMedium.Render(components.Cut(m.notice, width-2))
+	}
+	return lipgloss.Place(width, height-1, lipgloss.Center, lipgloss.Center, body) + "\n" + bar(foot, width)
 }

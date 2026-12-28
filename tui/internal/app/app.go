@@ -5,16 +5,17 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/jasperan/emotion-engine/tui/internal/api"
-	"github.com/jasperan/emotion-engine/tui/internal/components"
+	"github.com/jasperan/emotion-engine/tui/internal/backend"
+	"github.com/jasperan/emotion-engine/tui/internal/theme"
 )
 
-// ProgramRef holds a shared reference to the tea.Program.
-// Because App uses value receivers (Elm architecture), we need
-// a pointer-indirection so all copies share the same program ref.
-type ProgramRef struct {
-	P *tea.Program
-}
+// The smallest window the screens are laid out for.
+const (
+	minWidth  = 60
+	minHeight = 16
+)
 
 // Screen identifies the active screen.
 type Screen int
@@ -72,12 +73,9 @@ func formContentWidth(width int) int {
 // therefore leave a hole inside the field's border, so the height is only set
 // when the options would otherwise overflow.
 func selectHeight(screenHeight, options int) int {
-	// Rows left for options after the screen chrome and the Select's own title
-	// and description lines.
-	rows := screenHeight - 14
-	if rows < 1 {
-		rows = 1
-	}
+	// Rows left for options after the footer, the field's border, title and
+	// description, and four rows about the highlighted option.
+	rows := max(screenHeight-9, 1)
 	if options <= rows {
 		return 0
 	}
@@ -85,25 +83,15 @@ func selectHeight(screenHeight, options int) int {
 	return rows + 2
 }
 
-// formHeight bounds a form's height to the rows left over after the screen's
-// own chrome (title block, hovered-item line, footer hints and margins).
+// formHeight is the height for a form that has the screen to itself apart from
+// the footer.
 //
-// A form needs this because huh sizes each group's viewport from the height of
+// A form needs one because huh sizes each group's viewport from the height of
 // its fields BEFORE the theme is applied: the rounded field cards are taller
-// than the built-in styles assume, so without it the last field is scrolled out
-// of view on a roomy terminal. Groups pad themselves out to this height, which
-// trimFormPad removes again; when the room really is too small huh scrolls to
-// the focused field, which is the right fallback.
-func formHeight(height int) int {
-	h := height - 12
-	if h < 9 {
-		h = 9
-	}
-	if h > 30 {
-		h = 30
-	}
-	return h
-}
+// than the built-in styles assume, so without it the last rows are scrolled out
+// of view. Groups pad themselves out to this height, which trimFormPad removes
+// again.
+func formHeight(height int) int { return max(height-1, 9) }
 
 // trimFormPad drops the blank rows a huh group pads itself out to the height
 // set by formHeight. Without this the pad sits between the last field and the
@@ -118,25 +106,27 @@ func trimFormPad(view string) string {
 	return strings.Join(lines, "\n")
 }
 
-// WSEventMsg wraps a WebSocket event for the Bubble Tea update loop.
-type WSEventMsg struct {
-	Event api.WSMessage
-}
+// Options configures the application.
+type Options struct {
+	ServerURL string
+	ReadOnly  bool // no launching, pausing or stopping (SSH visitors)
+	Version   string
 
-// WSErrorMsg signals a WebSocket connection failure.
-type WSErrorMsg struct {
-	Err error
+	// Processes this program started, if any. The splash reports on them, since
+	// a backend that fails to start would otherwise just look unreachable.
+	Backend *backend.Process
+	VLLM    *backend.Process
+	VLLMURL string
+	Notes   []string // what the start-up decided, for the splash
 }
 
 // App is the root Bubble Tea model.
 type App struct {
-	client     *api.Client
-	wsClient   *api.WSClient
-	readOnly   bool
-	width      int
-	height     int
-	screen     Screen
-	throughput *components.ThroughputTracker
+	opts   Options
+	client *api.Client
+	width  int
+	height int
+	screen Screen
 
 	splash    SplashModel
 	scenarios ScenarioModel
@@ -147,36 +137,22 @@ type App struct {
 	replay    ReplayModel
 	analytics AnalyticsModel
 
-	Version string
+	// session is the run the live screens are attached to, or nil.
+	session *session
 
 	showHelp bool
 	help     HelpModel
-
-	// programRef holds a shared reference to tea.Program for WS bridge.
-	programRef *ProgramRef
 }
 
 // NewApp creates the root application model.
-func NewApp(serverURL string, readOnly bool, version string) App {
-	client := api.NewClient(serverURL)
-	wsClient := api.NewWSClient(serverURL)
-	tp := components.NewThroughputTracker()
-
+func NewApp(opts Options) App {
+	client := api.NewClient(opts.ServerURL)
 	return App{
-		client:     client,
-		wsClient:   wsClient,
-		readOnly:   readOnly,
-		screen:     ScreenSplash,
-		throughput: tp,
-		Version:    version,
-		splash:     NewSplashModel(client, version),
-		programRef: &ProgramRef{},
+		opts:   opts,
+		client: client,
+		screen: ScreenSplash,
+		splash: NewSplashModel(client, opts),
 	}
-}
-
-// SetProgram stores the tea.Program reference for the WS bridge.
-func (a *App) SetProgram(p *tea.Program) {
-	a.programRef.P = p
 }
 
 // Init delegates to the splash screen.
@@ -196,75 +172,77 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// would draw one mis-sized frame and then reflow on the next keystroke.
 
 	case tea.KeyPressMsg:
-		switch msg.String() {
-		case "ctrl+c":
-			a.wsClient.Close()
+		if msg.String() == "ctrl+c" {
+			a.session.close()
 			return a, tea.Quit
-		case "f1":
-			a.showHelp = !a.showHelp
+		}
+		if a.showHelp {
+			// The overlay covers the screen, so keys must not act on what is
+			// hidden underneath it.
+			switch msg.String() {
+			case "f1", "?", "esc", "q", "enter":
+				a.showHelp = false
+			}
+			return a, nil
+		}
+		if k := msg.String(); k == "f1" || (k == "?" && !a.typing()) {
+			a.showHelp = true
 			return a, nil
 		}
 
 	case SwitchScreenMsg:
 		return a.switchScreen(msg)
 
-	case WSEventMsg:
-		if a.screen == ScreenDashboard {
-			var cmd tea.Cmd
-			a.dashboard, cmd = a.dashboard.Update(msg)
-			return a, cmd
-		}
-		if a.screen == ScreenTheater {
-			var cmd tea.Cmd
-			a.theater, cmd = a.theater.Update(msg)
-			return a, cmd
-		}
-		return a, nil
-
-	case WSErrorMsg:
-		if a.screen == ScreenDashboard {
-			a.dashboard.errMsg = "WebSocket: " + msg.Err.Error()
-		}
-		return a, nil
+	case sessionOpenedMsg:
+		return a, msg.s.update(msg)
+	case sessionLoadedMsg:
+		return a, msg.s.update(msg)
+	case sessionEventsMsg:
+		return a, msg.s.update(msg)
+	case sessionRetryMsg:
+		return a, msg.s.update(msg)
+	case sessionCastMsg:
+		return a, msg.s.update(msg)
+	case controlDoneMsg:
+		return a, msg.s.update(msg)
 	}
 
-	// Delegate to current screen
+	return a.delegate(msg)
+}
+
+// typing reports that a text filter is capturing keys on the current screen.
+func (a App) typing() bool {
+	switch a.screen {
+	case ScreenScenarios:
+		return a.scenarios.selectF != nil && a.scenarios.selectF.GetFiltering()
+	case ScreenHistory:
+		return a.history.selectF != nil && a.history.selectF.GetFiltering()
+	}
+	return false
+}
+
+// delegate passes a message to the current screen.
+func (a App) delegate(msg tea.Msg) (App, tea.Cmd) {
+	var cmd tea.Cmd
 	switch a.screen {
 	case ScreenSplash:
-		var cmd tea.Cmd
 		a.splash, cmd = a.splash.Update(msg)
-		return a, cmd
 	case ScreenScenarios:
-		var cmd tea.Cmd
 		a.scenarios, cmd = a.scenarios.Update(msg)
-		return a, cmd
 	case ScreenLauncher:
-		var cmd tea.Cmd
 		a.launcher, cmd = a.launcher.Update(msg)
-		return a, cmd
 	case ScreenDashboard:
-		var cmd tea.Cmd
 		a.dashboard, cmd = a.dashboard.Update(msg)
-		return a, cmd
 	case ScreenTheater:
-		var cmd tea.Cmd
 		a.theater, cmd = a.theater.Update(msg)
-		return a, cmd
 	case ScreenHistory:
-		var cmd tea.Cmd
 		a.history, cmd = a.history.Update(msg)
-		return a, cmd
 	case ScreenReplay:
-		var cmd tea.Cmd
 		a.replay, cmd = a.replay.Update(msg)
-		return a, cmd
 	case ScreenAnalytics:
-		var cmd tea.Cmd
 		a.analytics, cmd = a.analytics.Update(msg)
-		return a, cmd
 	}
-
-	return a, nil
+	return a, cmd
 }
 
 // View renders the current screen, with an optional help overlay.
@@ -276,111 +254,117 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // model has to declare the alternate screen itself. Both entry points
 // (cmd/root.go for local, internal/ssh for remote) therefore get it from here.
 func (a App) View() tea.View {
-	var content string
-
-	switch a.screen {
-	case ScreenSplash:
-		content = a.splash.View(a.width, a.height)
-	case ScreenScenarios:
-		content = a.scenarios.View(a.width, a.height)
-	case ScreenLauncher:
-		content = a.launcher.View(a.width, a.height)
-	case ScreenDashboard:
-		content = a.dashboard.View(a.width, a.height)
-	case ScreenTheater:
-		content = a.theater.View(a.width, a.height)
-	case ScreenHistory:
-		content = a.history.View(a.width, a.height)
-	case ScreenReplay:
-		content = a.replay.View(a.width, a.height)
-	case ScreenAnalytics:
-		content = a.analytics.View(a.width, a.height)
-	default:
-		content = "Unknown screen"
-	}
-
-	if a.showHelp {
-		content = a.renderHelpOverlay(content)
-	}
-
-	v := tea.NewView(content)
+	v := tea.NewView(a.render())
 	v.AltScreen = true
+	v.WindowTitle = "EmotionSim"
 	return v
+}
+
+func (a App) render() string {
+	if a.width == 0 || a.height == 0 {
+		return "Starting..."
+	}
+	if a.width < minWidth || a.height < minHeight {
+		msg := fmt.Sprintf("This window is %dx%d.\nEmotionSim needs at least %dx%d.\nCtrl+C quits.", a.width, a.height, minWidth, minHeight)
+		return lipgloss.Place(a.width, a.height, lipgloss.Center, lipgloss.Center, theme.MutedText.Render(msg))
+	}
+	if a.showHelp {
+		return a.help.View(a.width, a.height, a.screen)
+	}
+	switch a.screen {
+	case ScreenScenarios:
+		return a.scenarios.View(a.width, a.height)
+	case ScreenLauncher:
+		return a.launcher.View(a.width, a.height)
+	case ScreenDashboard:
+		return a.dashboard.View(a.width, a.height)
+	case ScreenTheater:
+		return a.theater.View(a.width, a.height)
+	case ScreenHistory:
+		return a.history.View(a.width, a.height)
+	case ScreenReplay:
+		return a.replay.View(a.width, a.height)
+	case ScreenAnalytics:
+		return a.analytics.View(a.width, a.height)
+	}
+	return a.splash.View(a.width, a.height)
 }
 
 // switchScreen creates a fresh sub-model for the target screen and initialises it.
 func (a App) switchScreen(msg SwitchScreenMsg) (tea.Model, tea.Cmd) {
-	// Close WS connection when leaving live screens, unless going to another live screen.
-	isLiveSource := a.screen == ScreenDashboard || a.screen == ScreenTheater
-	isLiveDest := msg.Screen == ScreenDashboard || msg.Screen == ScreenTheater
-	if isLiveSource && !isLiveDest {
-		a.wsClient.Close()
+	from := a.screen
+	live := msg.Screen == ScreenDashboard || msg.Screen == ScreenTheater
+	if !live {
+		a.session.close()
+		a.session = nil
 	}
-
 	a.screen = msg.Screen
+	id, _ := msg.Data.(string)
 
+	var cmd tea.Cmd
 	switch msg.Screen {
 	case ScreenSplash:
-		a.splash = NewSplashModel(a.client, a.Version)
-		return a, a.splash.Init()
+		a.splash = NewSplashModel(a.client, a.opts)
+		cmd = a.splash.Init()
 
 	case ScreenScenarios:
 		a.scenarios = NewScenarioModel(a.client)
-		return a, a.scenarios.Init()
+		a.scenarios.readOnly = a.opts.ReadOnly
+		cmd = a.scenarios.Init()
 
 	case ScreenLauncher:
-		scenarioID, _ := msg.Data.(string)
-		a.launcher = NewLauncherModel(a.client, scenarioID)
-		return a, a.launcher.Init()
+		a.launcher = NewLauncherModel(a.client, id)
+		cmd = a.launcher.Init()
 
 	case ScreenDashboard:
-		runID, _ := msg.Data.(string)
-		a.dashboard = NewDashboardModel(a.client, a.throughput, a.readOnly, runID)
-		cmd := a.dashboard.Init()
-
-		// Start WS connection in a goroutine, bridging events into Bubble Tea.
-		if a.programRef != nil && a.programRef.P != nil {
-			prog := a.programRef.P
-			wsClient := a.wsClient
-			wsClient.SetDisconnectHandler(func() {
-				prog.Send(WSErrorMsg{Err: fmt.Errorf("connection lost")})
-			})
-			go func() {
-				err := wsClient.Connect(runID, func(wsMsg api.WSMessage) {
-					prog.Send(WSEventMsg{Event: wsMsg})
-				})
-				if err != nil {
-					prog.Send(WSErrorMsg{Err: err})
-				}
-			}()
+		if a.session != nil && a.session.runID == id {
+			break // back from the theater: same run, same view of it
 		}
-
-		return a, cmd
+		a.session.close()
+		a.session = newSession(a.client, id)
+		a.dashboard = NewDashboardModel(a.session, a.opts.ReadOnly)
+		cmd = a.session.open()
 
 	case ScreenTheater:
-		// Theater reuses existing WS connection from Dashboard.
-		runID, _ := msg.Data.(string)
-		a.theater = NewTheaterModel(a.client, runID, a.dashboard.run)
-		return a, a.theater.Init()
+		if a.session == nil {
+			a.session = newSession(a.client, id)
+			a.dashboard = NewDashboardModel(a.session, a.opts.ReadOnly)
+			cmd = a.session.open()
+		}
+		a.theater = NewTheaterModel(a.session)
 
 	case ScreenHistory:
 		a.history = NewHistoryModel(a.client)
-		return a, a.history.Init()
+		cmd = a.history.Init()
 
 	case ScreenReplay:
-		runID, _ := msg.Data.(string)
-		a.replay = NewReplayModel(a.client, runID)
-		return a, a.replay.Init()
+		a.replay = NewReplayModel(a.client, id)
+		if from == ScreenAnalytics {
+			a.replay.back = ScreenAnalytics
+		}
+		cmd = a.replay.Init()
 
 	case ScreenAnalytics:
+		back := ScreenScenarios
+		if from == ScreenHistory || (from == ScreenReplay && a.analytics.back == ScreenHistory) {
+			back = ScreenHistory
+		}
 		a.analytics = NewAnalyticsModel(a.client)
-		return a, a.analytics.Init()
+		a.analytics.back = back
+		cmd = a.analytics.Init()
 	}
 
-	return a, nil
+	// A new screen has never seen a WindowSizeMsg, and its form would stay at
+	// the default size until the window changed.
+	a, sized := a.delegate(tea.WindowSizeMsg{Width: a.width, Height: a.height})
+	return a, tea.Batch(cmd, sized)
 }
 
-// renderHelpOverlay draws a centered help panel on top of the current view.
-func (a App) renderHelpOverlay(background string) string {
-	return a.help.Overlay(background, a.width, a.height, a.screen)
+// failure is the full-screen message for a screen whose data did not load.
+func failure(width, height int, what string, err error) string {
+	body := theme.ErrorText.Render(what) + "\n" +
+		theme.MutedText.Width(min(width-8, 76)).Align(lipgloss.Center).Render(err.Error()) +
+		"\n\n" + theme.KeyName.Render("q/Esc") + theme.KeyHint.Render(" back")
+	return lipgloss.Place(width, height, lipgloss.Center, lipgloss.Center,
+		lipgloss.JoinVertical(lipgloss.Center, strings.Split(body, "\n")...))
 }

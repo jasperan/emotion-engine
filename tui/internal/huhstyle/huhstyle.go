@@ -1,13 +1,7 @@
 // Package huhstyle adapts charmbracelet/huh forms to the project-wide
 // "Premium Dark-Tech" design tokens (Catppuccin Mocha).
 //
-// Canonical source: docs/huh/huhstyle.go
-// Token spec:       docs/tui-design-tokens.md
-// Enforced by:      scripts/tui-shot/check_palette.py
-//
-// The 14 hex literals below are the only approved colors, and they are the
-// ONLY hex literals allowed in this file -- check_palette.py scans comments
-// too, so never write an auxiliary shade down here.
+// The hex literals below match internal/theme; change both together.
 //
 // huh's built-in ThemeCatppuccin() is NOT compliant: it paints with the
 // auxiliary Catppuccin shades subtext1, overlay1, pink and rosewater, none of
@@ -30,7 +24,7 @@ const (
 	hexHighest   = "#45475a" // highest
 	hexText      = "#cdd6f4" // text
 	hexSubtext   = "#a6adc8" // subtext
-	hexMuted     = "#6c7086" // muted
+	hexMuted     = "#7f849c" // muted
 	hexDim       = "#585b70" // dim
 	hexPrimary   = "#89b4fa" // primary
 	hexSecondary = "#cba6f7" // secondary

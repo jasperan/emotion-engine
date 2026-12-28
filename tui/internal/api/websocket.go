@@ -1,165 +1,117 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
-	"log"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/gorilla/websocket"
 )
 
-// WSEventHandler is a callback invoked for each incoming WebSocket message.
-type WSEventHandler func(msg WSMessage)
+const (
+	streamPing      = 15 * time.Second // the backend sends nothing while a model thinks
+	streamDeadline  = 60 * time.Second // it answers every ping, so silence means a dead link
+	streamHandshake = 10 * time.Second
+)
 
-// WSDisconnectHandler is called when the connection is lost.
-type WSDisconnectHandler func()
-
-// WSClient manages a WebSocket connection to the EmotionSim backend.
-type WSClient struct {
-	serverURL    string
-	conn         *websocket.Conn
-	mu           sync.Mutex
-	connected    bool
-	done         chan struct{}
-	onDisconnect WSDisconnectHandler
+// Stream is one WebSocket subscription to a run. It lives until Close or until
+// the connection drops, and is never reused: reconnecting makes a new one, so
+// events from an old connection cannot reach a new screen.
+type Stream struct {
+	events chan WSMessage
+	cancel context.CancelFunc
+	ctx    context.Context
+	err    error // set before events is closed
 }
 
-// NewWSClient creates a new WebSocket client for the given server URL.
-func NewWSClient(serverURL string) *WSClient {
-	return &WSClient{
-		serverURL: serverURL,
-	}
-}
-
-// SetDisconnectHandler registers a callback for when the WS connection drops.
-func (ws *WSClient) SetDisconnectHandler(h WSDisconnectHandler) {
-	ws.mu.Lock()
-	ws.onDisconnect = h
-	ws.mu.Unlock()
-}
-
-// Connect establishes a WebSocket connection for the given run and starts
-// reading messages. The handler is called for each incoming WSMessage.
-func (ws *WSClient) Connect(runID string, handler WSEventHandler) error {
-	// Convert http(s):// to ws(s)://
-	wsURL := ws.serverURL
+// OpenStream subscribes to a run's events.
+func OpenStream(serverURL, runID string) (*Stream, error) {
+	wsURL := strings.TrimRight(serverURL, "/")
 	wsURL = strings.Replace(wsURL, "https://", "wss://", 1)
 	wsURL = strings.Replace(wsURL, "http://", "ws://", 1)
-	wsURL = wsURL + "/api/ws/" + runID
 
-	conn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	dialer := websocket.Dialer{HandshakeTimeout: streamHandshake}
+	conn, _, err := dialer.Dial(wsURL+"/api/ws/"+runID, nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
-	ws.mu.Lock()
-	ws.conn = conn
-	ws.connected = true
-	ws.done = make(chan struct{})
-	ws.mu.Unlock()
-
-	go ws.readLoop(handler)
-	go ws.pingLoop()
-
-	return nil
+	ctx, cancel := context.WithCancel(context.Background())
+	s := &Stream{events: make(chan WSMessage, 1024), cancel: cancel, ctx: ctx}
+	go s.keepAlive(conn)
+	go s.read(conn)
+	return s, nil
 }
 
-// readLoop continuously reads JSON messages from the WebSocket connection.
-func (ws *WSClient) readLoop(handler WSEventHandler) {
-	defer func() {
-		ws.mu.Lock()
-		ws.connected = false
-		cb := ws.onDisconnect
-		ws.mu.Unlock()
-		if cb != nil {
-			cb()
-		}
-	}()
+// Close ends the subscription. It is safe to call more than once and on nil.
+func (s *Stream) Close() {
+	if s != nil {
+		s.cancel()
+	}
+}
 
-	for {
+// Next blocks until events are available and returns all that are waiting, so a
+// burst costs one screen update rather than one per event. It returns ok=false
+// once the stream has ended; err is nil if it was closed on purpose.
+func (s *Stream) Next() (batch []WSMessage, err error, ok bool) {
+	msg, open := <-s.events
+	if !open {
+		return nil, s.err, false
+	}
+	batch = append(batch, msg)
+	for len(batch) < cap(s.events) {
 		select {
-		case <-ws.done:
-			return
+		case msg, open = <-s.events:
+			if !open {
+				return batch, nil, true // the next call reports the end
+			}
+			batch = append(batch, msg)
 		default:
+			return batch, nil, true
 		}
+	}
+	return batch, nil, true
+}
 
-		ws.mu.Lock()
-		conn := ws.conn
-		ws.mu.Unlock()
-		if conn == nil {
-			return
-		}
-
-		_, message, err := conn.ReadMessage()
+func (s *Stream) read(conn *websocket.Conn) {
+	defer close(s.events)
+	defer s.cancel()
+	for {
+		_ = conn.SetReadDeadline(time.Now().Add(streamDeadline))
+		_, raw, err := conn.ReadMessage()
 		if err != nil {
-			if websocket.IsUnexpectedCloseError(err, websocket.CloseGoingAway, websocket.CloseNormalClosure) {
-				log.Printf("websocket read error: %v", err)
+			if s.ctx.Err() == nil {
+				s.err = err
 			}
 			return
 		}
-
 		var msg WSMessage
-		if err := json.Unmarshal(message, &msg); err != nil {
-			log.Printf("websocket unmarshal error: %v", err)
+		if json.Unmarshal(raw, &msg) != nil {
 			continue
 		}
-
-		handler(msg)
+		select {
+		case s.events <- msg:
+		case <-s.ctx.Done():
+			return
+		}
 	}
 }
 
-// pingLoop sends a WebSocket ping every 15 seconds to keep the connection alive.
-func (ws *WSClient) pingLoop() {
-	ticker := time.NewTicker(15 * time.Second)
+// keepAlive is the only writer on the connection, and closes it when the stream
+// ends, which is also what unblocks read.
+func (s *Stream) keepAlive(conn *websocket.Conn) {
+	defer conn.Close()
+	ticker := time.NewTicker(streamPing)
 	defer ticker.Stop()
-
 	for {
 		select {
-		case <-ws.done:
+		case <-s.ctx.Done():
 			return
 		case <-ticker.C:
-			ws.mu.Lock()
-			if ws.conn == nil {
-				ws.mu.Unlock()
-				return
-			}
-			pingData, _ := json.Marshal(WSCommand{Type: "ping"})
-			err := ws.conn.WriteMessage(websocket.TextMessage, pingData)
-			ws.mu.Unlock()
-			if err != nil {
-				log.Printf("websocket ping error: %v", err)
+			if conn.WriteJSON(WSCommand{Type: "ping"}) != nil {
 				return
 			}
 		}
 	}
-}
-
-// IsConnected returns whether the WebSocket connection is currently active.
-func (ws *WSClient) IsConnected() bool {
-	ws.mu.Lock()
-	defer ws.mu.Unlock()
-	return ws.connected
-}
-
-// Close shuts down the WebSocket connection and stops all goroutines.
-func (ws *WSClient) Close() {
-	ws.mu.Lock()
-	defer ws.mu.Unlock()
-
-	if ws.done != nil {
-		select {
-		case <-ws.done:
-			// already closed
-		default:
-			close(ws.done)
-		}
-	}
-
-	if ws.conn != nil {
-		ws.conn.Close()
-		ws.conn = nil
-	}
-	ws.connected = false
 }

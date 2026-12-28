@@ -1,174 +1,131 @@
+// Package backend starts the services the TUI needs when they are not already
+// running, and makes sure nothing it started outlives it.
 package backend
 
 import (
 	"fmt"
-	"net/http"
+	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
+	"runtime"
+	"strings"
 	"time"
 )
 
-// Process manages a background process (backend or vLLM).
+// stopGrace is how long a service gets to shut down before it is killed.
+const stopGrace = 5 * time.Second
+
+// Process is a service started by this program. All methods accept nil, which
+// stands for "not started here".
 type Process struct {
+	Name    string
 	cmd     *exec.Cmd
-	logFile *os.File
+	log     string
+	started time.Time
+	done    chan struct{} // closed once the process has exited
 }
 
-// FindBackendDir looks for the backend directory relative to the executable.
-func FindBackendDir() string {
-	exe, err := os.Executable()
+// start runs cmd in its own process group with its output going to a log file.
+func start(name string, cmd *exec.Cmd) (*Process, error) {
+	logFile, err := os.CreateTemp("", "emotionsim-"+name+"-*.log")
 	if err != nil {
-		return ""
+		return nil, fmt.Errorf("creating the %s log: %w", name, err)
 	}
-	exe, err = filepath.EvalSymlinks(exe)
-	if err != nil {
-		return ""
+	cmd.Stdout, cmd.Stderr = logFile, logFile
+	isolate(cmd)
+
+	p := &Process{Name: name, cmd: cmd, log: logFile.Name(), started: time.Now(), done: make(chan struct{})}
+	failed := make(chan error, 1)
+	go func() {
+		// Linux ends the child when the thread that started it exits, which is
+		// how the child is cleaned up even if this program is killed. The thread
+		// therefore has to live as long as the child does.
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+		defer close(p.done)
+		defer logFile.Close()
+		if err := cmd.Start(); err != nil {
+			failed <- err
+			return
+		}
+		failed <- nil
+		_ = cmd.Wait()
+	}()
+	if err := <-failed; err != nil {
+		os.Remove(p.log)
+		return nil, err
 	}
-	// Binary is at tui/emotionsim-tui; the emotionsim package lives at ../emotionsim/
-	dir := filepath.Join(filepath.Dir(exe), "..")
-	dir, _ = filepath.Abs(dir)
-	if _, err := os.Stat(filepath.Join(dir, "emotionsim", "main.py")); err == nil {
-		return dir
-	}
-	return ""
+	return p, nil
 }
 
-// FindPython finds the best Python interpreter for the backend.
-func FindPython() string {
-	home, _ := os.UserHomeDir()
-	// Try conda env "emotion" first (has emotionsim package installed)
-	condaPython := filepath.Join(home, "miniconda3", "envs", "emotion", "bin", "python3")
-	if _, err := os.Stat(condaPython); err == nil {
-		return condaPython
-	}
-	// Fall back to system python
-	if p, err := exec.LookPath("python3"); err == nil {
-		return p
-	}
-	return "python3"
-}
-
-// Start launches the backend process in the background.
-func Start(backendDir, pythonPath string) (*Process, error) {
-	if backendDir == "" {
-		return nil, fmt.Errorf("backend directory not found")
-	}
-	if pythonPath == "" {
-		pythonPath = FindPython()
-	}
-
-	logFile, err := os.CreateTemp("", "emotion-engine-backend-*.log")
-	if err != nil {
-		return nil, fmt.Errorf("creating log file: %w", err)
-	}
-
-	cmd := exec.Command(pythonPath, "-m", "emotionsim.main")
-	cmd.Dir = backendDir
-	cmd.Stdout = logFile
-	cmd.Stderr = logFile
-	cmd.Env = append(os.Environ(), "PYTHONUNBUFFERED=1")
-
-	if err := cmd.Start(); err != nil {
-		logFile.Close()
-		return nil, fmt.Errorf("starting backend: %w", err)
-	}
-
-	return &Process{
-		cmd:     cmd,
-		logFile: logFile,
-	}, nil
-}
-
-// Stop gracefully shuts down the backend process.
-func (p *Process) Stop() {
-	if p == nil || p.cmd == nil || p.cmd.Process == nil {
-		return
-	}
-	// Try graceful shutdown first
-	p.cmd.Process.Signal(os.Interrupt)
-	done := make(chan error, 1)
-	go func() { done <- p.cmd.Wait() }()
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-		p.cmd.Process.Kill()
-	}
-	if p.logFile != nil {
-		name := p.logFile.Name()
-		p.logFile.Close()
-		os.Remove(name)
-	}
-}
-
-// LogPath returns the path to the backend log file.
-func (p *Process) LogPath() string {
-	if p == nil || p.logFile == nil {
-		return ""
-	}
-	return p.logFile.Name()
-}
-
-// --- vLLM management ---
-
-// FindVLLM locates the vllm binary, checking conda base and PATH.
-func FindVLLM() string {
-	home, _ := os.UserHomeDir()
-	// Check conda base (where vllm is typically installed)
-	condaVLLM := filepath.Join(home, "miniconda3", "bin", "vllm")
-	if _, err := os.Stat(condaVLLM); err == nil {
-		return condaVLLM
-	}
-	// Check conda emotion env
-	condaEnvVLLM := filepath.Join(home, "miniconda3", "envs", "emotion", "bin", "vllm")
-	if _, err := os.Stat(condaEnvVLLM); err == nil {
-		return condaEnvVLLM
-	}
-	// Fall back to PATH
-	if p, err := exec.LookPath("vllm"); err == nil {
-		return p
-	}
-	return ""
-}
-
-// IsVLLMRunning checks if a vLLM server is responding on the given URL.
-func IsVLLMRunning(baseURL string) bool {
-	client := &http.Client{Timeout: 2 * time.Second}
-	resp, err := client.Get(baseURL + "/health")
-	if err != nil {
+// Running reports whether the process is still alive.
+func (p *Process) Running() bool {
+	if p == nil {
 		return false
 	}
-	resp.Body.Close()
-	return resp.StatusCode < 400
+	select {
+	case <-p.done:
+		return false
+	default:
+		return true
+	}
 }
 
-// StartVLLM launches vLLM serve in the background with the given model and port.
-func StartVLLM(vllmBin, model string, port int) (*Process, error) {
-	if vllmBin == "" {
-		return nil, fmt.Errorf("vllm binary not found")
-	}
+// Failed reports that the process was started here and has since exited.
+func (p *Process) Failed() bool { return p != nil && !p.Running() }
 
-	logFile, err := os.CreateTemp("", "emotion-engine-vllm-*.log")
+// Uptime is how long ago the process was started.
+func (p *Process) Uptime() time.Duration {
+	if p == nil {
+		return 0
+	}
+	return time.Since(p.started).Truncate(time.Second)
+}
+
+// LogPath returns the path of the log file.
+func (p *Process) LogPath() string {
+	if p == nil {
+		return ""
+	}
+	return p.log
+}
+
+// LastLine returns the last line the process logged. For a Python service that
+// failed to start, that is the exception.
+func (p *Process) LastLine() string {
+	if p == nil {
+		return ""
+	}
+	f, err := os.Open(p.log)
 	if err != nil {
-		return nil, fmt.Errorf("creating vllm log file: %w", err)
+		return ""
 	}
-
-	cmd := exec.Command(vllmBin, "serve", model,
-		"--port", fmt.Sprintf("%d", port),
-		"--max-model-len", "4096",
-		"--gpu-memory-utilization", "0.85",
-	)
-	cmd.Stdout = logFile
-	cmd.Stderr = logFile
-	cmd.Env = append(os.Environ(), "PYTHONUNBUFFERED=1")
-
-	if err := cmd.Start(); err != nil {
-		logFile.Close()
-		return nil, fmt.Errorf("starting vllm: %w", err)
+	defer f.Close()
+	const tail = 4096
+	if info, err := f.Stat(); err == nil && info.Size() > tail {
+		_, _ = f.Seek(-tail, io.SeekEnd)
 	}
+	raw, _ := io.ReadAll(f)
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	return strings.TrimSpace(lines[len(lines)-1])
+}
 
-	return &Process{
-		cmd:     cmd,
-		logFile: logFile,
-	}, nil
+// Stop shuts the process and everything it spawned down. The log of a process
+// that had already died on its own is kept, because somebody will want it.
+func (p *Process) Stop() {
+	if p == nil {
+		return
+	}
+	if p.Failed() {
+		killGroup(p.cmd) // helpers may have survived it
+		return
+	}
+	interrupt(p.cmd)
+	select {
+	case <-p.done:
+	case <-time.After(stopGrace):
+	}
+	killGroup(p.cmd)
+	<-p.done
+	os.Remove(p.log)
 }

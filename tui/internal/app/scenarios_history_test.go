@@ -49,7 +49,7 @@ func scenarioScreen(scenarios []api.ScenarioResponse) ScenarioModel {
 // historyScreen builds a loaded, focused and sized history browser.
 func historyScreen(runs []api.RunResponse) HistoryModel {
 	m := NewHistoryModel(nil)
-	updated, _ := m.Update(runsLoadedMsg{runs: runs})
+	updated, _ := m.Update(runsLoadedMsg{runs: runs, names: map[string]string{"s1": "Flood"}})
 	m = updated
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 36})
 	return m
@@ -104,19 +104,19 @@ func requireSwitch(t *testing.T, cmd tea.Cmd) SwitchScreenMsg {
 
 // --- option labels ---
 
-func TestScenarioOptionLabelCarriesTheAgentCount(t *testing.T) {
-	got := scenarioOptionLabel(twoScenarios()[0])
-	if !strings.Contains(got, "Flood") {
-		t.Errorf("label %q lost the scenario name", got)
-	}
-	if !strings.Contains(got, "(2 agents)") {
-		t.Errorf("label %q lost the agent count the old delegate showed", got)
+// The built-in scenarios carry a head count in their name, and the templates
+// hold the environment as well as the people.
+func TestScenarioOptionLabelCountsPeopleOnce(t *testing.T) {
+	got := scenarioOptionLabel(api.ScenarioResponse{Name: "Rising Flood (2 agents)",
+		AgentTemplates: []map[string]interface{}{{"role": "environment"}, {"role": "human"}, {"role": "human"}}})
+	if got != "Rising Flood  (2 people)" {
+		t.Errorf("label %q", got)
 	}
 }
 
 func TestRunOptionLabelCarriesStatusAndProgress(t *testing.T) {
-	got := runOptionLabel(twoRuns()[1])
-	for _, want := range []string{"#33333333", "completed", "step 12/12"} {
+	got := runOptionLabel(twoRuns()[1], "Blackout")
+	for _, want := range []string{"#33333333", "completed", "step 12/12", "Blackout"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("label %q is missing %q", got, want)
 		}
@@ -266,12 +266,20 @@ func TestHistoryRKeyOpensTheHighlightedRun(t *testing.T) {
 	}
 }
 
+// r shows what is on file even while the run goes on; Enter follows it live.
+func TestHistoryRKeyReplaysARunningRun(t *testing.T) {
+	_, cmd := historyScreen(twoRuns()).Update(tea.KeyPressMsg{Code: 'r', Text: "r"})
+	if sw := requireSwitch(t, cmd); sw.Screen != ScreenReplay || sw.Data != "11111111-2222" {
+		t.Errorf("r opened %v/%v", sw.Screen, sw.Data)
+	}
+}
+
 func TestHistoryViewShowsRunStatusAndScenario(t *testing.T) {
 	m := historyScreen(twoRuns())
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 36})
 
 	out := m.View(120, 36)
-	if !strings.Contains(out, "scenario: s1") {
+	if !strings.Contains(out, "scenario: Flood") {
 		t.Errorf("hovered run's scenario is missing from the view: %q", out)
 	}
 	if !strings.Contains(out, "running") {
@@ -285,5 +293,9 @@ func TestHistoryScreenReportsAnEmptyHistory(t *testing.T) {
 	out := m.View(80, 24)
 	if !strings.Contains(out, "No runs yet") {
 		t.Errorf("empty history should say so instead of rendering nothing: %q", out)
+	}
+	_, cmd := m.Update(tea.KeyPressMsg{Code: 'q', Text: "q"})
+	if sw := requireSwitch(t, cmd); sw.Screen != ScreenScenarios {
+		t.Errorf("q opened %v from the empty history", sw.Screen)
 	}
 }

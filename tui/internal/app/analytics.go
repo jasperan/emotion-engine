@@ -8,269 +8,278 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/jasperan/emotion-engine/tui/internal/api"
+	c "github.com/jasperan/emotion-engine/tui/internal/components"
 	"github.com/jasperan/emotion-engine/tui/internal/theme"
 )
 
-// analyticsLoadedMsg carries the result of fetching datalake data.
 type analyticsLoadedMsg struct {
-	runs  []map[string]interface{}
+	runs  []api.RunResponse
+	names map[string]string
+	err   error
+}
+
+// datalakeMsg arrives on its own: the datalake is optional, often off, and
+// slow to give up when its database is down.
+type datalakeMsg struct {
 	stats map[string]interface{}
 	err   error
 }
 
-// analyticsRunsReloadedMsg carries a refreshed run list after scenario filter change.
-type analyticsRunsReloadedMsg struct {
-	runs []map[string]interface{}
-	err  error
-}
-
-// AnalyticsModel is the cross-run analysis screen.
+// AnalyticsModel compares runs with each other: the same scenario run again
+// with another seed or model is one row below the first.
 type AnalyticsModel struct {
-	client      *api.Client
-	runs        []map[string]interface{}
-	stats       map[string]interface{}
-	scenarios   []string
-	selScenario int
-	available   bool
-	err         error
-	selectedRun int
+	client *api.Client
+	back   Screen
+
+	loaded    bool
+	runs      []api.RunResponse
+	names     map[string]string
+	datalake  string   // one line about the datalake, if it is switched on
+	scenarios []string // "" first, for all of them
+	filter    int
+	selected  int
+	err       error
 }
 
 // NewAnalyticsModel creates a fresh analytics screen.
 func NewAnalyticsModel(client *api.Client) AnalyticsModel {
-	return AnalyticsModel{client: client}
+	return AnalyticsModel{client: client, back: ScreenScenarios}
 }
 
-// Init fetches datalake stats and runs.
+// Init fetches the runs, and the datalake totals where there are any.
 func (m AnalyticsModel) Init() tea.Cmd {
 	client := m.client
-	return func() tea.Msg {
-		stats, err := client.DatalakeStats()
-		if err != nil {
-			return analyticsLoadedMsg{err: err}
-		}
-		runs, _ := client.DatalakeRuns("", 100)
-		return analyticsLoadedMsg{stats: stats, runs: runs}
+	return tea.Batch(
+		func() tea.Msg {
+			runs, names, err := listRuns(client, 200)
+			return analyticsLoadedMsg{runs: runs, names: names, err: err}
+		},
+		func() tea.Msg {
+			stats, err := client.DatalakeStats()
+			return datalakeMsg{stats, err}
+		},
+	)
+}
+
+// listRuns returns recent runs with the names of their scenarios.
+func listRuns(client *api.Client, limit int) ([]api.RunResponse, map[string]string, error) {
+	runs, err := client.ListRuns(limit)
+	if err != nil {
+		return nil, nil, err
 	}
+	names := map[string]string{}
+	if list, err := client.ListScenarios(); err == nil {
+		for _, s := range list {
+			names[s.ID] = scenarioName(s.Name)
+		}
+	}
+	return runs, names, nil
+}
+
+// nameOfScenario falls back to the id, for runs whose scenario was deleted.
+func nameOfScenario(names map[string]string, id string) string {
+	if n := names[id]; n != "" {
+		return n
+	}
+	return "scenario " + shortID(id)
+}
+
+// shown returns the runs the filter lets through.
+func (m AnalyticsModel) shown() []api.RunResponse {
+	if m.filter == 0 || m.filter >= len(m.scenarios) {
+		return m.runs
+	}
+	var out []api.RunResponse
+	for _, r := range m.runs {
+		if r.ScenarioID == m.scenarios[m.filter] {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 // Update handles messages and key input.
 func (m AnalyticsModel) Update(msg tea.Msg) (AnalyticsModel, tea.Cmd) {
 	switch msg := msg.(type) {
 	case analyticsLoadedMsg:
-		if msg.err != nil {
-			m.available = false
-			m.err = msg.err
-			return m, nil
+		m.loaded, m.err = true, msg.err
+		m.runs, m.names = msg.runs, msg.names
+		m.scenarios = []string{""}
+		seen := map[string]bool{}
+		for _, r := range m.runs {
+			if !seen[r.ScenarioID] {
+				seen[r.ScenarioID] = true
+				m.scenarios = append(m.scenarios, r.ScenarioID)
+			}
 		}
-		m.available = true
-		m.stats = msg.stats
-		m.runs = msg.runs
-		m.scenarios = buildScenarioList(msg.runs)
-		m.selScenario = 0
-		m.selectedRun = 0
-		return m, nil
+		rest := m.scenarios[1:]
+		sort.Slice(rest, func(i, j int) bool {
+			return nameOfScenario(m.names, rest[i]) < nameOfScenario(m.names, rest[j])
+		})
 
-	case analyticsRunsReloadedMsg:
-		if msg.err == nil {
-			m.runs = msg.runs
-			m.selectedRun = 0
+	case datalakeMsg:
+		if n, ok := msg.stats["total_runs"].(float64); ok {
+			m.datalake = fmt.Sprintf("The datalake holds %.0f runs.", n)
+		} else if msg.err != nil && !strings.Contains(msg.err.Error(), "not enabled") {
+			m.datalake = "The datalake is switched on but did not answer."
 		}
-		return m, nil
 
 	case tea.KeyPressMsg:
-		if !m.available {
-			switch msg.String() {
-			case "q", "esc":
-				return m, func() tea.Msg { return SwitchScreenMsg{Screen: ScreenScenarios} }
-			}
-			return m, nil
-		}
+		runs := m.shown()
 		switch msg.String() {
-		case "s":
-			m.selScenario = (m.selScenario + 1) % len(m.scenarios)
-			m.selectedRun = 0
-			return m, m.reloadRuns()
-		case "j", "down":
-			if m.selectedRun < len(m.runs)-1 {
-				m.selectedRun++
-			}
-		case "k", "up":
-			if m.selectedRun > 0 {
-				m.selectedRun--
-			}
-		case "enter":
-			if len(m.runs) > 0 && m.selectedRun < len(m.runs) {
-				run := m.runs[m.selectedRun]
-				runID, _ := run["id"].(string)
-				if runID != "" {
-					return m, func() tea.Msg {
-						return SwitchScreenMsg{Screen: ScreenReplay, Data: runID}
-					}
-				}
-			}
 		case "q", "esc":
-			return m, func() tea.Msg { return SwitchScreenMsg{Screen: ScreenScenarios} }
+			return m, switchTo(m.back)
+		case "s":
+			if len(m.scenarios) > 0 {
+				m.filter, m.selected = (m.filter+1)%len(m.scenarios), 0
+			}
+		case "j", "down":
+			m.selected = min(m.selected+1, max(len(runs)-1, 0))
+		case "k", "up":
+			m.selected = max(m.selected-1, 0)
+		case "enter":
+			if m.selected < len(runs) {
+				return m, switchToData(ScreenReplay, runs[m.selected].ID)
+			}
 		}
 	}
 	return m, nil
 }
 
-// reloadRuns fetches runs for the currently selected scenario filter.
-func (m AnalyticsModel) reloadRuns() tea.Cmd {
-	client := m.client
-	scenarioFilter := ""
-	if m.selScenario > 0 && m.selScenario < len(m.scenarios) {
-		scenarioFilter = m.scenarios[m.selScenario]
+// metric reads one number from a run's final metrics.
+func metric(r api.RunResponse, key string) (float64, bool) {
+	v, ok := r.Metrics[key].(float64)
+	return v, ok
+}
+
+func metricText(r api.RunResponse, key string) string {
+	if v, ok := metric(r, key); ok {
+		return fmt.Sprintf("%.3g", v)
 	}
-	return func() tea.Msg {
-		runs, err := client.DatalakeRuns(scenarioFilter, 100)
-		return analyticsRunsReloadedMsg{runs: runs, err: err}
-	}
+	return "-"
 }
 
 // View renders the analytics screen.
 func (m AnalyticsModel) View(width, height int) string {
-	if !m.available {
-		return m.unavailableView(width, height)
+	if m.err != nil {
+		return failure(width, height, "The runs could not be loaded", m.err)
+	}
+	if !m.loaded {
+		return lipgloss.Place(width, height, lipgloss.Center, lipgloss.Center, theme.MutedText.Render("Loading runs..."))
+	}
+	runs := m.shown()
+	if len(runs) == 0 {
+		return noRuns(width, height)
 	}
 
-	// Status bar.
-	scenarioLabel := "All"
-	if m.selScenario > 0 && m.selScenario < len(m.scenarios) {
-		scenarioLabel = m.scenarios[m.selScenario]
+	which := "all scenarios"
+	if m.filter > 0 {
+		which = nameOfScenario(m.names, m.scenarios[m.filter])
 	}
-	statusBar := theme.StatusBar.Width(width).Render(
-		"  " + theme.KeyName.Render("Filter:") + " " + scenarioLabel +
-			"  " + theme.MutedText.Render(fmt.Sprintf("%d runs", len(m.runs))),
-	)
+	top := bar(c.Sides(" "+theme.Title.Render("Analytics")+"  "+which, theme.MutedText.Render(count(len(runs), "run")+" "), width), width)
+	foot := bar(" "+hintBar(width-2, footerBindingsForScreen(ScreenAnalytics)), width)
 
-	// Hint bar.
-	hints := hintBar(width, footerBindingsForScreen(ScreenAnalytics))
+	sumH := 9
+	listH := height - 2 - sumH
+	iw, ih := c.BoxInner(width, listH)
 
-	bodyHeight := height - 2 // status + hints
-	leftWidth := width / 2
-	rightWidth := width - leftWidth
-
-	leftPanel := m.renderRunList(leftWidth, bodyHeight)
-	rightPanel := m.renderStats(rightWidth, bodyHeight)
-
-	body := lipgloss.JoinHorizontal(lipgloss.Top, leftPanel, rightPanel)
-
-	return statusBar + "\n" + body + "\n" + hints
-}
-
-// renderRunList draws the scrollable run list with cursor.
-func (m AnalyticsModel) renderRunList(width, height int) string {
-	title := theme.Title.Render("Runs") + "\n"
-
-	if len(m.runs) == 0 {
-		content := title + theme.MutedText.Render("  No runs found")
-		return lipgloss.NewStyle().Width(width).Height(height).Render(content)
+	// Everything but the scenario has a fixed width; the scenario gives way.
+	const cols = "%-9s %-*s %6s %-9s %5s %6s %6s %6s %5s"
+	nameW := min(max(iw-60, 6), 40)
+	lines := []string{theme.MutedText.Render(fmt.Sprintf(cols, "run", nameW, c.Cut("scenario", nameW), "seed", "status", "steps", "health", "stress", "hazard", "said"))}
+	from := 0
+	if room := ih - 1; m.selected >= room {
+		from = m.selected - room + 1
 	}
-
-	// Visible window.
-	visible := height - 2 // title + possible scroll indicator
-	if visible < 1 {
-		visible = 1
-	}
-
-	start := 0
-	if m.selectedRun >= visible {
-		start = m.selectedRun - visible + 1
-	}
-	end := start + visible
-	if end > len(m.runs) {
-		end = len(m.runs)
-	}
-
-	var sb strings.Builder
-	sb.WriteString(title)
-
-	for i := start; i < end; i++ {
-		run := m.runs[i]
-		id, _ := run["id"].(string)
-		if len(id) > 8 {
-			id = id[:8]
+	for i := from; i < len(runs) && len(lines) < ih; i++ {
+		r := runs[i]
+		seed := "-"
+		if r.Seed != nil {
+			seed = fmt.Sprint(*r.Seed)
 		}
-		status, _ := run["status"].(string)
-		if status == "" {
-			status = "unknown"
+		name := nameOfScenario(m.names, r.ScenarioID)
+		row := fmt.Sprintf(cols, "#"+shortID(r.ID), nameW, c.Pad(name, nameW), c.Cut(seed, 6), r.Status, fmt.Sprint(r.CurrentStep),
+			metricText(r, "avg_health"), metricText(r, "avg_stress"), metricText(r, "hazard_level"), metricText(r, "message_count"))
+		st := theme.TokenText
+		if i == m.selected {
+			st = lipgloss.NewStyle().Foreground(theme.Bg).Background(theme.Primary)
 		}
+		lines = append(lines, st.Render(c.Cut(row, iw)))
+	}
+	list := c.Box(theme.Subtitle.Render("Runs")+theme.MutedText.Render(" · final averages, 0-10"), "", lines, width, listH, theme.Dim)
+	return top + "\n" + list + "\n" + m.summary(runs[min(m.selected, len(runs)-1)], width, sumH) + "\n" + foot
+}
 
-		statusStyle := lipgloss.NewStyle().Foreground(theme.StatusColor(status))
-		cursor := "  "
-		if i == m.selectedRun {
-			cursor = theme.Subtitle.Render("> ")
+// summary sets the selected run against the other completed runs of its
+// scenario, which is the comparison the screen is for.
+func (m AnalyticsModel) summary(sel api.RunResponse, w, h int) string {
+	iw, _ := c.BoxInner(w, h)
+	peers := 0
+	for _, r := range m.runs {
+		if r.ID != sel.ID && r.ScenarioID == sel.ScenarioID && r.Status == "completed" {
+			peers++
 		}
-
-		line := cursor + theme.Title.Render("#"+id) + "  " + statusStyle.Render(status)
-		sb.WriteString(line + "\n")
 	}
-
-	return lipgloss.NewStyle().Width(width).Height(height).Render(sb.String())
-}
-
-// renderStats draws the key/value stats summary.
-func (m AnalyticsModel) renderStats(width, height int) string {
-	title := theme.Title.Render("Datalake Stats") + "\n"
-
-	if len(m.stats) == 0 {
-		content := title + theme.MutedText.Render("  No stats available")
-		return lipgloss.NewStyle().Width(width).Height(height).Render(content)
-	}
-
-	// Stable key order.
-	keys := make([]string, 0, len(m.stats))
-	for k := range m.stats {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-
-	var sb strings.Builder
-	sb.WriteString(title)
-
-	for _, k := range keys {
-		v := m.stats[k]
-		valStr := fmt.Sprintf("%v", v)
-		row := "  " + theme.KeyName.Render(k+":") + " " + theme.MutedText.Render(valStr)
-		sb.WriteString(row + "\n")
-	}
-
-	return lipgloss.NewStyle().Width(width).Height(height).Render(sb.String())
-}
-
-// unavailableView shows a centered explanation panel.
-func (m AnalyticsModel) unavailableView(width, height int) string {
-	msg := theme.Title.Render("Datalake not available") + "\n\n" +
-		theme.MutedText.Render("The datalake API is disabled on this backend.") + "\n" +
-		theme.MutedText.Render("Enable it by setting the environment variable:") + "\n\n" +
-		theme.KeyName.Render("  DATALAKE_ENABLED=true") + "\n\n" +
-		theme.KeyHint.Render("q / esc") + theme.MutedText.Render("  back")
-
-	panel := lipgloss.NewStyle().
-		Padding(2, 4).
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(theme.Muted).
-		Render(msg)
-
-	return lipgloss.Place(width, height, lipgloss.Center, lipgloss.Center, panel)
-}
-
-// buildScenarioList extracts unique scenario names and prepends "All".
-func buildScenarioList(runs []map[string]interface{}) []string {
-	seen := map[string]struct{}{}
-	var names []string
-	for _, r := range runs {
-		name, _ := r["scenario_name"].(string)
-		if name == "" {
+	lines := []string{theme.MutedText.Render("Against " + count(peers, "other completed run") + " of the same scenario:")}
+	labelW := 16
+	for _, row := range [][2]string{{"avg_health", "average health"}, {"avg_stress", "average stress"}, {"message_count", "messages"}} {
+		lo, hi, sum, n := 0.0, 0.0, 0.0, 0
+		for _, r := range m.runs {
+			v, ok := metric(r, row[0])
+			if r.ID == sel.ID || r.ScenarioID != sel.ScenarioID || r.Status != "completed" || !ok {
+				continue
+			}
+			if n == 0 || v < lo {
+				lo = v
+			}
+			if n == 0 || v > hi {
+				hi = v
+			}
+			sum += v
+			n++
+		}
+		if n == 0 {
 			continue
 		}
-		if _, ok := seen[name]; !ok {
-			seen[name] = struct{}{}
-			names = append(names, name)
+		others := fmt.Sprintf("   mean %.3g, from %.3g to %.3g", sum/float64(n), lo, hi)
+		switch {
+		case n > 1 && lo == hi:
+			others = fmt.Sprintf("   all others: %.3g", lo)
+		case n == 1:
+			others = fmt.Sprintf("   the other run: %.3g", lo)
 		}
+		lines = append(lines, c.Cut(theme.TokenText.Render(c.Pad(row[1], labelW))+
+			theme.Title.Render(fmt.Sprintf("%8s", metricText(sel, row[0])))+
+			theme.MutedText.Render(others), iw))
 	}
-	sort.Strings(names)
-	return append([]string{"All"}, names...)
+	if len(lines) == 1 {
+		lines = []string{theme.MutedText.Render("No other completed run of this scenario yet, so there is nothing to compare with.")}
+	}
+	if !sel.CreatedAt.IsZero() {
+		lines = append(lines, theme.MutedText.Render("started "+when(sel)))
+	}
+	if m.datalake != "" {
+		lines = append(lines, theme.MutedText.Render(m.datalake))
+	}
+	return c.Box(theme.Subtitle.Render("#"+shortID(sel.ID))+" "+theme.AgentName.Render(nameOfScenario(m.names, sel.ScenarioID)), "", lines, w, h, theme.Dim)
+}
+
+// when formats a run's creation time. The backend stores UTC without a zone.
+func when(r api.RunResponse) string { return r.CreatedAt.Local().Format("Jan 2 15:04") }
+
+func count(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	return fmt.Sprintf("%d %ss", n, noun)
+}
+
+// noRuns is what the screens about past runs show before there are any.
+func noRuns(width, height int) string {
+	body := lipgloss.JoinVertical(lipgloss.Center,
+		theme.Title.Render("No runs yet"),
+		theme.MutedText.Render("Pick a scenario and start one; it will be listed here."),
+		"",
+		theme.KeyName.Render("q/Esc")+theme.KeyHint.Render(" back"))
+	return lipgloss.Place(width, height, lipgloss.Center, lipgloss.Center, body)
 }

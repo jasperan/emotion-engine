@@ -146,7 +146,7 @@ func TestFooterBindingsCoverTheModalKeys(t *testing.T) {
 		}
 		// Compare the KEYS, not the display text: the footer writes "↑/h" where the
 		// overlay writes "left/h", and both describe the same press.
-		modal := map[string]bool{}
+		modal := map[string]bool{"f1": true} // the overlay lists its own key on every screen
 		for _, b := range bindingsForScreen(screen) {
 			for _, k := range b.Keys() {
 				modal[k] = true
@@ -183,7 +183,7 @@ func screenForFooter(name string) (Screen, bool) {
 
 // TestSplashFooterCoversTheModalKeys is the splash's version of the check above.
 func TestSplashFooterCoversTheModalKeys(t *testing.T) {
-	modal := map[string]bool{}
+	modal := map[string]bool{"f1": true}
 	for _, b := range bindingsForScreen(ScreenSplash) {
 		for _, k := range b.Keys() {
 			modal[k] = true

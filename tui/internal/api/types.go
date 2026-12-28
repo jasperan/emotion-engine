@@ -41,15 +41,6 @@ type ScenarioResponse struct {
 	UpdatedAt      FlexTime                 `json:"updated_at"`
 }
 
-type ScenarioFileResponse struct {
-	Filename     string `json:"filename"`
-	Filepath     string `json:"filepath"`
-	Name         string `json:"name"`
-	Description  string `json:"description"`
-	GeneratedAt  string `json:"generated_at"`
-	PersonaCount int    `json:"persona_count"`
-}
-
 // --- Runs ---
 
 type RunCreate struct {
@@ -90,6 +81,8 @@ type AgentStatus struct {
 	DynamicState map[string]interface{} `json:"dynamic_state"`
 	IsActive     bool                   `json:"is_active"`
 	CurrentPlan  *AgentPlanStatus       `json:"current_plan,omitempty"`
+
+	LastReasoning string `json:"last_reasoning"`
 }
 
 type AgentPlanStatus struct {

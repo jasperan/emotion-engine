@@ -7,6 +7,7 @@ import (
 	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/jasperan/emotion-engine/tui/internal/api"
+	"github.com/jasperan/emotion-engine/tui/internal/components"
 	"github.com/jasperan/emotion-engine/tui/internal/huhstyle"
 	"github.com/jasperan/emotion-engine/tui/internal/theme"
 )
@@ -14,8 +15,9 @@ import (
 // --- Messages ---
 
 type runsLoadedMsg struct {
-	runs []api.RunResponse
-	err  error
+	runs  []api.RunResponse
+	names map[string]string // scenario id to name
+	err   error
 }
 
 const keyRun = "run"
@@ -26,28 +28,23 @@ type runSelection struct {
 	id string
 }
 
-// runOptionLabel is the option text for a run. The old list delegate drew the
-// id, status and step counter on one line and the scenario on the next; the
-// scenario moves beneath the form, alongside the status colour.
-func runOptionLabel(r api.RunResponse) string {
-	id := r.ID
-	if len(id) > 8 {
-		id = id[:8]
-	}
-	return fmt.Sprintf("#%s  %s  step %d/%d", id, r.Status, r.CurrentStep, r.MaxSteps)
+// runOptionLabel is the option text for a run. Fixed columns keep a list of
+// runs readable; the scenario comes last because it is the only long part.
+func runOptionLabel(r api.RunResponse, scenario string) string {
+	return fmt.Sprintf("#%s  %-9s  step %-9s  %s", shortID(r.ID), r.Status, fmt.Sprintf("%d/%d", r.CurrentStep, r.MaxSteps), scenario)
 }
 
 // buildHistoryForm builds the run history browser as a huh form.
-func buildHistoryForm(runs []api.RunResponse, sel *runSelection) (*huh.Form, *huh.Select[string]) {
+func buildHistoryForm(runs []api.RunResponse, names map[string]string, width int, sel *runSelection) (*huh.Form, *huh.Select[string]) {
 	opts := make([]huh.Option[string], 0, len(runs))
 	for _, r := range runs {
-		opts = append(opts, huh.NewOption(runOptionLabel(r), r.ID))
+		opts = append(opts, huh.NewOption(components.Cut(runOptionLabel(r, nameOfScenario(names, r.ScenarioID)), width-6), r.ID))
 	}
 
 	selectField := huh.NewSelect[string]().
 		Key(keyRun).
-		Title("Run History").
-		Description("Pick a run to open. Completed runs open in Replay.").
+		Title("Past and running runs").
+		Description("Finished runs open in the replay, running ones in the live view.").
 		Options(opts...).
 		Value(&sel.id)
 
@@ -79,11 +76,12 @@ func runTargetScreen(status string) Screen {
 type HistoryModel struct {
 	client    *api.Client
 	runs      []api.RunResponse
+	names     map[string]string
 	selection *runSelection
 	form      *huh.Form
 	selectF   *huh.Select[string]
 	loading   bool
-	errMsg    string
+	err       error
 
 	// width and height are the last size reported by tea.WindowSizeMsg. The
 	// form is sized from these in Update, because huh rebuilds a form's content
@@ -105,8 +103,8 @@ func NewHistoryModel(client *api.Client) HistoryModel {
 func (m HistoryModel) Init() tea.Cmd {
 	client := m.client
 	return func() tea.Msg {
-		runs, err := client.ListRuns("", 50)
-		return runsLoadedMsg{runs: runs, err: err}
+		runs, names, err := listRuns(client, 200)
+		return runsLoadedMsg{runs: runs, names: names, err: err}
 	}
 }
 
@@ -116,11 +114,14 @@ func (m HistoryModel) Update(msg tea.Msg) (HistoryModel, tea.Cmd) {
 	case runsLoadedMsg:
 		m.loading = false
 		if msg.err != nil {
-			m.errMsg = msg.err.Error()
+			m.err = msg.err
 			return m, nil
 		}
-		m.runs = msg.runs
-		m.form, m.selectF = buildHistoryForm(msg.runs, m.selection)
+		m.runs, m.names = msg.runs, msg.names
+		if len(m.runs) == 0 {
+			return m, nil
+		}
+		m.form, m.selectF = buildHistoryForm(m.runs, m.names, formContentWidth(m.width), m.selection)
 		m.resizeForm()
 		return m, m.form.Init()
 
@@ -131,16 +132,15 @@ func (m HistoryModel) Update(msg tea.Msg) (HistoryModel, tea.Cmd) {
 		// Still delegated to the form below, which is what rebuilds its content.
 
 	case tea.KeyPressMsg:
-		// The Select owns every key while its "/" filter is capturing input.
-		if m.selectF != nil && !m.selectF.GetFiltering() {
+		// The Select owns every key while its "/" filter is capturing input. With
+		// no runs there is no Select, and leaving must still work.
+		if m.selectF == nil || !m.selectF.GetFiltering() {
 			switch msg.String() {
-			case "r", "enter":
-				// Enter is handled by the form's submit; r is the documented
-				// shortcut for opening the highlighted run.
-				if msg.String() == "r" {
-					if run, ok := m.hoveredRun(); ok {
-						return m, switchToData(runTargetScreen(run.Status), run.ID)
-					}
+			case "r":
+				// Enter follows the run's status; r always replays, which for a
+				// run in progress means the steps finished so far.
+				if run, ok := m.hoveredRun(); ok {
+					return m, switchToData(ScreenReplay, run.ID)
 				}
 			case "a":
 				return m, switchTo(ScreenAnalytics)
@@ -197,10 +197,8 @@ func (m HistoryModel) hoveredRun() (api.RunResponse, bool) {
 
 // View renders the run history browser.
 func (m HistoryModel) View(width, height int) string {
-	if m.errMsg != "" {
-		errView := theme.ErrorText.Render("Failed to load runs: "+m.errMsg) +
-			"\n\n" + theme.KeyName.Render("q/Esc") + theme.KeyHint.Render(" back")
-		return lipgloss.Place(width, height, lipgloss.Center, lipgloss.Center, errView)
+	if m.err != nil {
+		return failure(width, height, "The runs could not be loaded", m.err)
 	}
 
 	if m.loading {
@@ -209,18 +207,25 @@ func (m HistoryModel) View(width, height int) string {
 	}
 
 	if len(m.runs) == 0 {
-		empty := theme.MutedText.Render("No runs yet.") +
-			"\n\n" + theme.KeyName.Render("q/Esc") + theme.KeyHint.Render(" back")
-		return lipgloss.Place(width, height, lipgloss.Center, lipgloss.Center, empty)
+		return noRuns(width, height)
 	}
 
 	body := trimFormPad(m.form.View())
 	if run, ok := m.hoveredRun(); ok {
 		status := lipgloss.NewStyle().Foreground(theme.StatusColor(run.Status)).Render(run.Status)
-		body += "\n\n" + status + theme.MutedText.Render("  scenario: "+run.ScenarioID)
+		detail := "  scenario: " + nameOfScenario(m.names, run.ScenarioID)
+		if run.Seed != nil {
+			detail += fmt.Sprintf("  seed %d", *run.Seed)
+		}
+		if !run.CreatedAt.IsZero() {
+			detail += "  " + when(run)
+		}
+		if h, ok := metric(run, "avg_health"); ok {
+			detail += fmt.Sprintf("  health %.3g  stress %s", h, metricText(run, "avg_stress"))
+		}
+		body = lipgloss.JoinVertical(lipgloss.Left, body, "", status+theme.TokenText.Render(detail))
 	}
 
-	hints := hintBar(width, footerBindingsForScreen(ScreenHistory))
-
-	return lipgloss.Place(width, height-2, lipgloss.Center, lipgloss.Center, body) + "\n" + hints
+	foot := bar(" "+hintBar(width-2, footerBindingsForScreen(ScreenHistory)), width)
+	return lipgloss.Place(width, height-1, lipgloss.Center, lipgloss.Center, body) + "\n" + foot
 }

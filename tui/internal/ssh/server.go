@@ -1,7 +1,11 @@
+// Package ssh serves the TUI, read-only, to SSH visitors.
 package ssh
 
 import (
 	"fmt"
+	"net"
+	"os"
+	"path/filepath"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/ssh"
@@ -10,28 +14,31 @@ import (
 	"github.com/jasperan/emotion-engine/tui/internal/app"
 )
 
-// ListenAndServe starts a Wish SSH server on the given port.
-// Each connection gets its own read-only Bubble Tea program.
+// Listen opens the port and serves sessions in the background until the program
+// ends. It returns once the port is bound, so a port that is taken is reported
+// before the local screen starts.
 //
-// No program options are returned here. v2 removed the alt-screen program
-// option, so the alternate screen is declared by the model instead (App.View sets
-// View.AltScreen). That is not a workaround: the terminal feature has to live on
-// the model, because this entry point hands the model to a middleware and has no
-// way to reach the program's options. The local entry point (cmd/root.go) gets
-// the same behaviour from the same place, so local and SSH sessions render alike.
-func ListenAndServe(port int, serverURL string, version string) error {
-	s, err := wish.NewServer(
-		wish.WithAddress(fmt.Sprintf(":%d", port)),
-		wish.WithMiddleware(
-			bm.Middleware(func(sess ssh.Session) (tea.Model, []tea.ProgramOption) {
-				a := app.NewApp(serverURL, true, version)
-				return a, nil
-			}),
-		),
-	)
-	if err != nil {
-		return fmt.Errorf("failed to create SSH server: %w", err)
+// Every connection gets its own read-only program. No program options are
+// returned: v2 removed the alt-screen option, so the model declares the
+// alternate screen itself and local and SSH sessions render alike.
+func Listen(port int, serverURL, version string) error {
+	opts := []ssh.Option{
+		wish.WithMiddleware(bm.Middleware(func(ssh.Session) (tea.Model, []tea.ProgramOption) {
+			return app.NewApp(app.Options{ServerURL: serverURL, ReadOnly: true, Version: version}), nil
+		})),
 	}
-
-	return s.ListenAndServe()
+	// A host key that survives restarts, so clients are not warned every time.
+	if dir, err := os.UserConfigDir(); err == nil {
+		opts = append(opts, wish.WithHostKeyPath(filepath.Join(dir, "emotionsim", "ssh_host_ed25519")))
+	}
+	s, err := wish.NewServer(opts...)
+	if err != nil {
+		return fmt.Errorf("setting up the SSH server: %w", err)
+	}
+	l, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
+	if err != nil {
+		return fmt.Errorf("SSH port: %w", err)
+	}
+	go func() { _ = s.Serve(l) }()
+	return nil
 }

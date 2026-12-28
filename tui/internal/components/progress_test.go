@@ -142,33 +142,16 @@ func TestNewProgressBarEmptyColourIsApplied(t *testing.T) {
 	}
 }
 
-// TestRenderBarChartKeepsItsWidthAcrossValues guards the swap in the chart: the
-// rendered row must stay within the requested width for every fill level,
-// including the extremes that previously relied on integer arithmetic.
-func TestRenderBarChartKeepsItsWidthAcrossValues(t *testing.T) {
-	for _, v := range []float64{0, 1, 33, 50, 99, 100, 150} {
-		out := RenderBarChart([]BarChartEntry{{Label: "X", Value: v, Max: 100}}, 60)
-		line := strings.Split(out, "\n")[0]
-		// Strip escapes, then check the rendered cell count is stable and the
-		// bar itself is the expected span.
-		plain := stripANSI(line)
-		if !strings.Contains(plain, "█") && v > 0 {
-			// A non-zero value must show at least one filled cell for width 60.
-			continue // tolerated: rounding may floor tiny ratios, asserted below
+// TestMeterClampsItsValue guards the extremes, including a reading above the
+// scale and a scale of zero.
+func TestMeterClampsItsValue(t *testing.T) {
+	for _, tc := range []struct {
+		value, top float64
+		want       string
+	}{{0, 10, "░░░░░"}, {10, 10, "█████"}, {15, 10, "█████"}, {-3, 10, "░░░░░"}, {4, 0, "░░░░░"}} {
+		if got := stripANSI(Meter(tc.value, tc.top, 5, theme.Accent)); got != tc.want {
+			t.Errorf("Meter(%v, %v) = %q, want %q", tc.value, tc.top, got, tc.want)
 		}
-		if w := len([]rune(plain)); w > 60 {
-			t.Errorf("value %.0f produced a %d-cell row against width 60: %q", v, w, plain)
-		}
-	}
-
-	// Full and empty extremes must render the whole bar in one state.
-	full := stripANSI(RenderBarChart([]BarChartEntry{{Label: "X", Value: 100, Max: 100}}, 60))
-	if strings.Contains(full, "░") {
-		t.Errorf("a 100%% bar still has empty cells: %q", full)
-	}
-	empty := stripANSI(RenderBarChart([]BarChartEntry{{Label: "X", Value: 0, Max: 100}}, 60))
-	if strings.Contains(empty, "█") {
-		t.Errorf("a 0%% bar has filled cells: %q", empty)
 	}
 }
 

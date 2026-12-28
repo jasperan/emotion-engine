@@ -1,11 +1,10 @@
 package app
 
 import (
-	"strings"
-
 	"charm.land/bubbles/v2/help"
 	"charm.land/bubbles/v2/key"
 	"charm.land/lipgloss/v2"
+	"github.com/jasperan/emotion-engine/tui/internal/components"
 	"github.com/jasperan/emotion-engine/tui/internal/theme"
 )
 
@@ -24,50 +23,35 @@ func kb(display, desc string, keys ...string) key.Binding {
 	return key.NewBinding(key.WithKeys(keys...), key.WithHelp(display, desc))
 }
 
-// HelpModel provides context-sensitive help overlay rendering.
+// HelpModel renders the key list for a screen.
 type HelpModel struct{}
 
-// Update is a no-op; help is stateless.
-func (h HelpModel) Update(msg interface{}) (HelpModel, interface{}) {
-	return h, nil
-}
-
-// Overlay renders a centered help box on top of the background string.
+// View renders the key list in the middle of the screen. It replaces the screen
+// rather than floating on it, and App stops keys reaching the hidden screen.
 //
-// The frame stays custom. bubbles/help renders a short or full help FOOTER, not
-// a centred modal, so this view supplies the same key bindings and renders them
-// itself. The bindings are the shared ones, so the modal and the footer describe
-// the same keys.
-func (h HelpModel) Overlay(bg string, w, h2 int, screen Screen) string {
-	bindings := bindingsForScreen(screen)
+// The frame stays custom: bubbles/help renders a footer, not a page. Both draw
+// from the same bindings, so they describe the same keys. Long lists go in two
+// columns so every key fits a 24-line terminal.
+func (h HelpModel) View(w, h2 int, screen Screen) string {
+	bindings := append(bindingsForScreen(screen),
+		kb("F1 or ?", "Open or close this help", "f1", "?"),
+		kb("Ctrl+C", "Quit", "ctrl+c"))
 
-	var b strings.Builder
-	b.WriteString(theme.Title.Render("Keyboard Shortcuts") + "\n\n")
-
-	for _, binding := range bindings {
-		line := binding.Help()
-		b.WriteString("  " + theme.KeyName.Render(padRight(line.Key, 10)) + theme.MutedText.Render(line.Desc) + "\n")
+	const keyW, colW = 11, 36
+	cols := 1
+	if len(bindings)+6 > h2 || (len(bindings) > 10 && w >= 2*colW+8) {
+		cols = 2
 	}
-
-	b.WriteString("\n" + theme.MutedText.Render("── Global ──") + "\n")
-	b.WriteString("  " + theme.KeyName.Render(padRight("F1", 10)) + theme.MutedText.Render("Toggle help") + "\n")
-	b.WriteString("  " + theme.KeyName.Render(padRight("Ctrl+C", 10)) + theme.MutedText.Render("Quit") + "\n")
-
-	helpContent := lipgloss.NewStyle().
-		Width(50).
-		Padding(1, 2).
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(theme.Primary).
-		Foreground(theme.Text).
-		Render(b.String())
-
-	return lipgloss.Place(
-		w, h2,
-		lipgloss.Center, lipgloss.Center,
-		helpContent,
-		lipgloss.WithWhitespaceChars(" "),
-		lipgloss.WithWhitespaceStyle(lipgloss.NewStyle().Foreground(theme.Bg)),
-	)
+	rows := (len(bindings) + cols - 1) / cols
+	cell := min(colW, (w-6)/cols)
+	lines := make([]string, rows)
+	for i, b := range bindings {
+		line := b.Help()
+		lines[i%rows] += components.Pad(theme.KeyName.Render(components.Pad(line.Key, keyW))+theme.TokenText.Render(line.Desc), cell)
+	}
+	boxW, boxH := min(cell*cols+4, w), min(rows+2, h2)
+	box := components.Box(theme.Subtitle.Render("Keys"), theme.MutedText.Render("Esc closes"), lines, boxW, boxH, theme.Primary)
+	return lipgloss.Place(w, h2, lipgloss.Center, lipgloss.Center, box)
 }
 
 // hintBar renders a screen's terse key hints with the bubbles/help component.
@@ -100,26 +84,13 @@ func hintBarText(width int, bindings []key.Binding) string {
 	return h.ShortHelpView(bindings)
 }
 
-// KeyMap adapts a screen's bindings to the help.KeyMap interface, so the same
-// bindings can drive a bubbles/help view.
-type KeyMap struct{ bindings []key.Binding }
-
-// ShortHelp returns the bindings the short help should list.
-func (k KeyMap) ShortHelp() []key.Binding { return k.bindings }
-
-// FullHelp returns the bindings grouped into columns for the full help.
-func (k KeyMap) FullHelp() [][]key.Binding { return [][]key.Binding{k.bindings} }
-
-// ShortHelpFor returns a help.KeyMap for a screen's footer hints.
-func ShortHelpFor(screen Screen) KeyMap { return KeyMap{bindings: footerBindingsForScreen(screen)} }
-
 // bindingsForScreen returns the long-form bindings the help overlay lists.
 func bindingsForScreen(screen Screen) []key.Binding {
 	switch screen {
 	case ScreenSplash:
 		return []key.Binding{
-			kb("Enter", "Continue", "enter"),
-			kb("r", "Retry connection", "r"),
+			kb("Enter", "Browse scenarios", "enter"),
+			kb("h", "Past runs", "h"),
 			kb("q", "Quit", "q"),
 		}
 	case ScreenScenarios:
@@ -136,37 +107,40 @@ func bindingsForScreen(screen Screen) []key.Binding {
 			kb("Enter", "Next field / start run", "enter"),
 			kb("Tab", "Next field", "tab"),
 			kb("Shift+Tab", "Prev field", "shift+tab"),
-			kb("←/→", "Change provider", "left", "right"),
+			kb("←/→", "Change model server", "left", "right"),
 			kb("q/Esc", "Back", "q", "esc"),
 		}
 	case ScreenDashboard:
 		return []key.Binding{
 			kb("Tab", "Next panel", "tab"),
-			kb("Shift+Tab", "Prev panel", "shift+tab"),
-			kb("g", "Grid/Focus toggle", "g"),
-			kb("t", "Theater view", "t"),
-			kb("Enter", "Agent Mind View", "enter"),
-			kb("f", "Filter messages (Feed)", "f"),
-			kb("n", "Network mode (Network)", "n"),
-			kb("Space", "Pause/Resume", "space"),
-			kb("s", "Stop run", "s"),
-			kb("1-9", "Select agent", "1", "2", "3", "4", "5", "6", "7", "8", "9"),
-			kb("h/l", "Cycle agents", "h", "l"),
-			kb("j/k", "Scroll", "j", "k"),
+			kb("Shift+Tab", "Previous panel", "shift+tab"),
+			kb("Enter", "Open or close mind view", "enter"),
+			kb("h/l", "Previous/next person", "h", "l", "left", "right"),
+			kb("1-9", "Pick a person", "1", "2", "3", "4", "5", "6", "7", "8", "9"),
+			kb("j/k", "Scroll", "j", "k", "down", "up", "pgdown", "pgup"),
+			kb("End or G", "Follow the feed", "end", "G"),
+			kb("f", "Feed filter", "f"),
+			kb("n", "Network: what to count", "n"),
+			kb("g", "Everyone at once", "g"),
+			kb("t", "Theater", "t"),
+			kb("Space", "Pause/resume the run", "space"),
+			kb("s, s", "Stop the run", "s"),
+			kb("r", "Replay a finished run", "r"),
 			kb("q/Esc", "Back", "q", "esc"),
 		}
 	case ScreenTheater:
 		return []key.Binding{
-			kb("Space", "Pause/Resume feed", "space"),
-			kb("1-9", "Focus on agent", "1", "2", "3", "4", "5", "6", "7", "8", "9"),
-			kb("0", "Show all agents", "0"),
-			kb("j/k", "Scroll", "j", "k"),
+			kb("Space", "Hold or follow", "space"),
+			kb("h/l", "Previous/next person", "h", "l", "left", "right"),
+			kb("1-9", "Only this person", "1", "2", "3", "4", "5", "6", "7", "8", "9"),
+			kb("0", "Everybody", "0"),
+			kb("j/k", "Scroll", "j", "k", "down", "up"),
 			kb("q/Esc", "Back to dashboard", "q", "esc"),
 		}
 	case ScreenHistory:
 		return []key.Binding{
-			kb("Enter", "Open run (Replay/Dashboard)", "enter"),
-			kb("r", "Replay selected run", "r"),
+			kb("Enter", "Open: replay, or live view", "enter"),
+			kb("r", "Replay what is recorded", "r"),
 			kb("↑/↓", "Navigate", "up", "down"),
 			kb("/", "Filter", "/"),
 			kb("a", "Analytics", "a"),
@@ -174,77 +148,93 @@ func bindingsForScreen(screen Screen) []key.Binding {
 		}
 	case ScreenAnalytics:
 		return []key.Binding{
-			kb("s", "Cycle scenario filter", "s"),
-			kb("j/k", "Select run", "j", "k"),
-			kb("Enter", "Open in Replay", "enter"),
+			kb("s", "Next scenario", "s"),
+			kb("j/k", "Select run", "j", "k", "down", "up"),
+			kb("Enter", "Open in replay", "enter"),
 			kb("q/Esc", "Back", "q", "esc"),
 		}
 	case ScreenReplay:
 		return []key.Binding{
-			kb("left/h", "Previous step", "left", "h"),
-			kb("right/l", "Next step", "right", "l"),
-			kb("H/L", "Back/forward 5 steps", "H", "L"),
+			kb("h/l", "Step back/forward", "h", "l", "left", "right"),
+			kb("H/L", "Five steps", "H", "L"),
 			kb("Home/End", "First/last step", "home", "end"),
-			kb("Space", "Play/pause", "space"),
-			kb("+/-", "Speed up/slow down", "+", "-"),
-			kb("d", "Toggle diff view", "d"),
-			kb("e", "Jump to evaluation", "e"),
-			kb("q/Esc", "Back to history", "q", "esc"),
+			kb("Space", "Play or pause", "space"),
+			kb("+/-", "Faster/slower", "+", "-"),
+			kb("Tab", "Next panel", "tab"),
+			kb("Shift+Tab", "Previous panel", "shift+tab"),
+			kb("d", "What the step changed", "d"),
+			kb("e", "Evaluation at the end", "e"),
+			kb("1-9", "One person's contacts", "1", "2", "3", "4", "5", "6", "7", "8", "9"),
+			kb("n", "Network: what to count", "n"),
+			kb("j/k", "Scroll the step", "j", "k", "down", "up"),
+			kb("q/Esc", "Back", "q", "esc"),
 		}
 	}
 	return nil
 }
 
-// footerBindingsForScreen returns the terse bindings the footer hint bar shows.
-// They cover the same keys as bindingsForScreen for the same screen; a test
-// asserts that, so the two views cannot drift apart.
+// footerBindingsForScreen returns the terse bindings the footer hint bar shows,
+// most useful first, because a narrow window drops them from the end. They cover
+// the same keys as bindingsForScreen for the same screen; a test asserts that,
+// so the two views cannot drift apart.
 func footerBindingsForScreen(screen Screen) []key.Binding {
+	help := kb("F1", "help", "f1")
 	switch screen {
 	case ScreenScenarios:
 		return []key.Binding{
-			kb("Enter", "launch", "enter"),
-			kb("/", "filter", "/"),
+			kb("Enter", "choose", "enter"),
+			kb("h", "past runs", "h"),
+			kb("a", "analytics", "a"),
 			kb("q/Esc", "back", "q", "esc"),
+			kb("/", "filter", "/"),
+			help,
 		}
 	case ScreenLauncher:
 		return []key.Binding{
-			kb("Enter", "next / start", "enter"),
+			kb("Enter", "next, then start", "enter"),
 			kb("Tab", "next field", "tab"),
 			kb("q/Esc", "back", "q", "esc"),
+			kb("←/→", "server", "left", "right"),
+			help,
 		}
 	case ScreenHistory:
 		return []key.Binding{
-			kb("Enter", "view", "enter"),
+			kb("Enter", "open", "enter"),
 			kb("r", "replay", "r"),
-			kb("↑/↓", "navigate", "up", "down"),
-			kb("/", "filter", "/"),
+			kb("a", "analytics", "a"),
 			kb("q/Esc", "back", "q", "esc"),
+			kb("/", "filter", "/"),
+			help,
 		}
 	case ScreenAnalytics:
 		return []key.Binding{
-			kb("s", "cycle filter", "s"),
 			kb("j/k", "select", "j", "k"),
 			kb("Enter", "replay", "enter"),
+			kb("s", "scenario", "s"),
 			kb("q/Esc", "back", "q", "esc"),
+			help,
 		}
 	case ScreenTheater:
 		return []key.Binding{
-			kb("Space", "pause", "space"),
-			kb("1-9", "focus", "1", "2", "3", "4", "5", "6", "7", "8", "9"),
-			kb("0", "all", "0"),
+			kb("Space", "hold", "space"),
+			kb("h/l", "person", "h", "l"),
+			kb("0", "everybody", "0"),
 			kb("q/Esc", "back", "q", "esc"),
+			kb("j/k", "scroll", "j", "k"),
+			help,
 		}
 	case ScreenReplay:
 		return []key.Binding{
-			kb("←/h", "prev", "left", "h"),
-			kb("→/l", "next", "right", "l"),
-			kb("H/L", "±5", "H", "L"),
-			kb("Home/End", "first/last", "home", "end"),
+			kb("h/l", "step", "h", "l"),
 			kb("Space", "play", "space"),
-			kb("+/-", "speed", "+", "-"),
-			kb("d", "diff", "d"),
-			kb("e", "eval", "e"),
+			kb("Tab", "panel", "tab"),
+			kb("d", "changes", "d"),
+			kb("e", "evaluation", "e"),
 			kb("q/Esc", "back", "q", "esc"),
+			help,
+			kb("H/L", "five", "H", "L"),
+			kb("+/-", "speed", "+", "-"),
+			kb("n", "network", "n"),
 		}
 	}
 	return nil
@@ -257,19 +247,10 @@ func SplashHintBindings(connected bool) []key.Binding {
 	if connected {
 		return []key.Binding{
 			kb("Enter", "browse scenarios", "enter"),
+			kb("h", "past runs", "h"),
 			kb("q", "quit", "q"),
+			kb("F1", "help", "f1"),
 		}
 	}
-	return []key.Binding{
-		kb("r", "retry", "r"),
-		kb("q", "quit", "q"),
-	}
-}
-
-// padRight pads a string with spaces to the given width.
-func padRight(s string, n int) string {
-	if len(s) >= n {
-		return s
-	}
-	return s + strings.Repeat(" ", n-len(s))
+	return []key.Binding{kb("q", "quit", "q"), kb("F1", "help", "f1")}
 }

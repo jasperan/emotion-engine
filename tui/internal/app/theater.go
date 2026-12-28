@@ -2,453 +2,232 @@ package app
 
 import (
 	"fmt"
-	"strings"
 
+	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/jasperan/emotion-engine/tui/internal/api"
+	"github.com/jasperan/emotion-engine/tui/internal/components"
+	"github.com/jasperan/emotion-engine/tui/internal/live"
+	"github.com/jasperan/emotion-engine/tui/internal/panels"
 	"github.com/jasperan/emotion-engine/tui/internal/theme"
 )
 
-// TheaterEntry represents one moment on stage (public + private).
-type TheaterEntry struct {
-	AgentName  string
-	Location   string
-	Step       int
-	Action     string // public stage direction
-	Speech     string // public dialogue
-	Thought    string // private inner monologue
-	Emotion    string
-	IsMovement bool
-}
+// notesHeight is the rows given to the strip under the two columns.
+const notesHeight = 5
 
-// DirectorNote is a system-level observation shown in the footer.
-type DirectorNote struct {
-	Step    int
-	Content string
-	Type    string // "governance", "contagion", "scene", "system"
-}
-
-// TheaterModel is the cinematic theater view screen.
+// TheaterModel reads a run as a play: what everyone can hear and see on the
+// left, what they keep to themselves on the right. It draws the same session as
+// the dashboard, so it opens with everything that has happened so far.
 type TheaterModel struct {
-	client *api.Client
-	runID  string
-	run    *api.RunResponse
-
-	entries       []TheaterEntry
-	directorNotes []DirectorNote
-	focusAgent    int // -1 = all agents, 0+ = index into agent names
-	agentNames    []string
-	paused        bool
-	scrollPos     int
-	maxEntries    int
+	s      *session
+	focus  int // index into the people, or -1 for everybody
+	anchor int // one past the newest entry shown, or -1 to follow
+	held   bool
 }
 
-// NewTheaterModel creates a theater view for the given run.
-func NewTheaterModel(client *api.Client, runID string, run *api.RunResponse) TheaterModel {
-	return TheaterModel{
-		client:     client,
-		runID:      runID,
-		run:        run,
-		focusAgent: -1,
-		maxEntries: 500,
+// NewTheaterModel creates a theater view on a session.
+func NewTheaterModel(s *session) TheaterModel {
+	return TheaterModel{s: s, focus: -1, anchor: -1}
+}
+
+// shows reports whether an entry belongs on stage under the current focus.
+func (m TheaterModel) shows(e live.Entry) bool {
+	if m.focus >= 0 && m.focus < len(m.s.state.People) {
+		return e.PersonID == m.s.state.People[m.focus].ID
 	}
+	return true
 }
 
-// Init is a no-op; theater receives events via WS passthrough.
-func (m TheaterModel) Init() tea.Cmd {
-	return nil
-}
-
-// Update handles key input and WS events.
+// Update handles key input.
 func (m TheaterModel) Update(msg tea.Msg) (TheaterModel, tea.Cmd) {
-	switch msg := msg.(type) {
-	case WSEventMsg:
-		m.handleWSEvent(msg.Event)
+	press, ok := msg.(tea.KeyPressMsg)
+	if !ok {
 		return m, nil
-
-	case tea.KeyPressMsg:
-		return m.handleKey(msg)
+	}
+	m.s.notice = ""
+	st := m.s.state
+	switch k := press.String(); k {
+	// v2 renders the space key as "space", not " "; accept both.
+	case " ", "space":
+		if m.held = !m.held; m.held {
+			if m.anchor < 0 {
+				m.anchor = st.Seq()
+			}
+		} else {
+			m.anchor = -1
+		}
+	case "1", "2", "3", "4", "5", "6", "7", "8", "9":
+		if i := int(k[0] - '1'); i < len(st.People) {
+			if m.focus == i {
+				i = -1
+			}
+			m.focus = i
+		}
+	case "right", "l":
+		if n := len(st.People); n > 0 {
+			m.focus = (m.focus+2)%(n+1) - 1
+		}
+	case "left", "h":
+		if n := len(st.People); n > 0 {
+			m.focus = (m.focus+n+1)%(n+1) - 1
+		}
+	case "0":
+		m.focus = -1
+	case "up", "k":
+		m.scroll(-1)
+	case "down", "j":
+		m.scroll(1)
+	case "q", "esc":
+		return m, switchToData(ScreenDashboard, m.s.runID)
 	}
 	return m, nil
 }
 
-// handleWSEvent processes WS events for theater display.
-func (m *TheaterModel) handleWSEvent(evt api.WSMessage) {
-	switch evt.Event {
-	case "scene_turn":
-		agentName, _ := evt.Data["agent_name"].(string)
-		action, _ := evt.Data["action"].(string)
-		speech, _ := evt.Data["speech"].(string)
-		thought, _ := evt.Data["thought"].(string)
-		emotion, _ := evt.Data["emotion"].(string)
-		location, _ := evt.Data["location"].(string)
-		step := int(safeFloat(evt.Data, "step_index"))
-
-		entry := TheaterEntry{
-			AgentName: agentName,
-			Location:  location,
-			Step:      step,
-			Action:    action,
-			Speech:    speech,
-			Thought:   thought,
-			Emotion:   emotion,
-		}
-		m.addEntry(entry)
-		m.trackAgent(agentName)
-
-	case "message":
-		agentName, _ := evt.Data["agent_name"].(string)
-		content, _ := evt.Data["content"].(string)
-		location, _ := evt.Data["location"].(string)
-		step := int(safeFloat(evt.Data, "step_index"))
-
-		entry := TheaterEntry{
-			AgentName: agentName,
-			Location:  location,
-			Step:      step,
-			Speech:    content,
-		}
-		m.addEntry(entry)
-		m.trackAgent(agentName)
-
-	case "agent_moved":
-		agentName, _ := evt.Data["agent_name"].(string)
-		from, _ := evt.Data["from"].(string)
-		to, _ := evt.Data["to"].(string)
-		step := int(safeFloat(evt.Data, "step"))
-
-		entry := TheaterEntry{
-			AgentName:  agentName,
-			Step:       step,
-			Action:     fmt.Sprintf("Exits %s, enters %s", from, to),
-			Location:   to,
-			IsMovement: true,
-		}
-		m.addEntry(entry)
-
-	case "emotion_contagion":
-		source, _ := evt.Data["source_name"].(string)
-		target, _ := evt.Data["target_name"].(string)
-		mechanism, _ := evt.Data["mechanism"].(string)
-		delta, _ := evt.Data["delta"].(float64)
-		step := int(safeFloat(evt.Data, "step"))
-
-		note := DirectorNote{
-			Step:    step,
-			Type:    "contagion",
-			Content: fmt.Sprintf("%s %s %s (%+.1f stress)", source, mechanism, target, delta),
-		}
-		m.directorNotes = append(m.directorNotes, note)
-		if len(m.directorNotes) > 50 {
-			m.directorNotes = m.directorNotes[len(m.directorNotes)-50:]
-		}
-
-	case "step_completed":
-		step := int(safeFloat(evt.Data, "step"))
-		if m.run != nil {
-			m.run.CurrentStep = int(step)
-		}
-
-	case "run_completed", "run_stopped":
-		status := strings.TrimPrefix(evt.Event, "run_")
-		if m.run != nil {
-			m.run.Status = status
-		}
+// scroll moves through entries that are on stage. Scrolling back holds the
+// view; reaching the newest entry follows the run again.
+func (m *TheaterModel) scroll(dir int) {
+	st := m.s.state
+	pos := m.anchor
+	if pos < 0 {
+		pos = st.Seq()
 	}
-}
-
-func (m *TheaterModel) addEntry(entry TheaterEntry) {
-	if m.paused {
-		return
-	}
-	m.entries = append(m.entries, entry)
-	if len(m.entries) > m.maxEntries {
-		m.entries = m.entries[len(m.entries)-m.maxEntries:]
-	}
-}
-
-func (m *TheaterModel) trackAgent(name string) {
-	for _, n := range m.agentNames {
-		if n == name {
+	for i := pos - 1 + dir; i >= st.First() && i < st.Seq(); i += dir {
+		if e, _ := st.At(i); m.shows(e) {
+			m.anchor, m.held = i+1, true
 			return
 		}
 	}
-	m.agentNames = append(m.agentNames, name)
-}
-
-func (m TheaterModel) handleKey(msg tea.KeyPressMsg) (TheaterModel, tea.Cmd) {
-	switch msg.String() {
-	// v2 renders the space key as "space", not " "; accept both.
-	case " ", "space":
-		m.paused = !m.paused
-
-	case "1", "2", "3", "4", "5", "6", "7", "8", "9":
-		idx := int(msg.String()[0]-'0') - 1
-		if idx < len(m.agentNames) {
-			if m.focusAgent == idx {
-				m.focusAgent = -1 // toggle off
-			} else {
-				m.focusAgent = idx
-			}
-		}
-
-	case "0":
-		m.focusAgent = -1 // show all
-
-	case "up", "k":
-		if m.scrollPos > 0 {
-			m.scrollPos--
-		}
-	case "down", "j":
-		m.scrollPos++
-
-	case "q", "esc":
-		return m, func() tea.Msg {
-			return SwitchScreenMsg{Screen: ScreenDashboard, Data: m.runID}
-		}
+	if dir > 0 {
+		m.anchor, m.held = -1, false
 	}
-	return m, nil
 }
 
-// View renders the theater in two-column dramatic layout.
+// View renders the two columns and the notes.
 func (m TheaterModel) View(width, height int) string {
-	if m.run == nil {
-		return lipgloss.Place(width, height, lipgloss.Center, lipgloss.Center,
-			theme.MutedText.Render("Loading theater..."))
+	if m.s.err != nil {
+		return failure(width, height, "This run could not be opened", m.s.err)
 	}
-
-	// Layout: header (1) + main (height-4) + director notes (2) + status (1)
-	headerH := 1
-	directorH := 3
-	statusH := 1
-	mainH := height - headerH - directorH - statusH
-	if mainH < 5 {
-		mainH = 5
+	if m.s.run == nil {
+		return lipgloss.Place(width, height, lipgloss.Center, lipgloss.Center, theme.MutedText.Render("Loading the run..."))
 	}
+	lw := width * 55 / 100
+	h := height - 2 - notesHeight
 
-	// Header
-	focusLabel := "All Agents"
-	if m.focusAgent >= 0 && m.focusAgent < len(m.agentNames) {
-		focusLabel = m.agentNames[m.focusAgent]
+	stageTitle := theme.Subtitle.Render("Stage")
+	if m.focus >= 0 && m.focus < len(m.s.state.People) {
+		stageTitle += theme.MutedText.Render(" · ") + theme.AgentName.Render(m.s.state.People[m.focus].Display)
 	}
-	pauseLabel := ""
-	if m.paused {
-		pauseLabel = lipgloss.NewStyle().Foreground(theme.Warning).Bold(true).Render(" [PAUSED]")
+	note := ""
+	if m.held {
+		note = theme.HazardMedium.Render("held, Space follows")
 	}
-	header := theme.Title.Render(" THEATER") + "  " +
-		theme.MutedText.Render("focus: ") +
-		lipgloss.NewStyle().Foreground(theme.Primary).Render(focusLabel) +
-		pauseLabel
-
-	header = lipgloss.NewStyle().Width(width).Background(theme.Surface).Render(header)
-
-	// Filter entries by focus agent
-	entries := m.entries
-	if m.focusAgent >= 0 && m.focusAgent < len(m.agentNames) {
-		focusName := m.agentNames[m.focusAgent]
-		var filtered []TheaterEntry
-		for _, e := range entries {
-			if e.AgentName == focusName {
-				filtered = append(filtered, e)
-			}
-		}
-		entries = filtered
-	}
-
-	// Main area: two columns
-	stageWidth := width * 55 / 100
-	backstageWidth := width - stageWidth
-
-	stageContent := m.renderStage(entries, stageWidth-4, mainH)
-	backstageContent := m.renderBackstage(entries, backstageWidth-4, mainH)
-
-	stagePanel := lipgloss.NewStyle().
-		Width(stageWidth-2).Height(mainH).
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(theme.Accent).
-		Padding(0, 1).
-		Render(stageContent)
-
-	backstagePanel := lipgloss.NewStyle().
-		Width(backstageWidth-2).Height(mainH).
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(theme.Primary).
-		Padding(0, 1).
-		Render(backstageContent)
-
-	main := lipgloss.JoinHorizontal(lipgloss.Top, stagePanel, backstagePanel)
-
-	// Director's Notes footer
-	director := m.renderDirectorNotes(width, directorH)
-
-	// Status bar
-	step := 0
-	maxSteps := 0
-	if m.run != nil {
-		step = m.run.CurrentStep
-		maxSteps = m.run.MaxSteps
-	}
-	status := lipgloss.NewStyle().Background(theme.Surface).Width(width).Render(
-		fmt.Sprintf(" Step %d/%d  %s", step, maxSteps,
-			hintBar(width, footerBindingsForScreen(ScreenTheater))))
-
-	return lipgloss.JoinVertical(lipgloss.Left, header, main, director, status)
+	stage, thoughts := m.lines(lw-4, width-lw-4, h-2)
+	body := lipgloss.JoinHorizontal(lipgloss.Top,
+		components.Box(stageTitle, note, stage, lw, h, theme.Primary),
+		components.Box(theme.Subtitle.Render("Backstage")+theme.MutedText.Render(" · thoughts"), "", thoughts, width-lw, h, theme.Dim))
+	return runHeader(m.s, width) + "\n" + body + "\n" + m.notes(width) + "\n" + runFooter(m.s, width, m.hints())
 }
 
-// renderStage renders the public left column.
-func (m TheaterModel) renderStage(entries []TheaterEntry, width, height int) string {
-	var lines []string
-	lines = append(lines, lipgloss.NewStyle().Foreground(theme.Accent).Bold(true).Render("STAGE"))
-	lines = append(lines, "")
-
-	if len(entries) == 0 {
-		lines = append(lines, theme.MutedText.Render("The curtain rises..."))
-		return strings.Join(lines, "\n")
+// lines builds both columns from the newest shown entry backwards. Each column
+// fills its own space, so a long thought does not push dialogue off the stage.
+func (m TheaterModel) lines(lw, rw, rows int) (stage, thoughts []string) {
+	st := m.s.state
+	end := st.Seq()
+	if m.anchor >= 0 {
+		end = min(m.anchor, end)
 	}
-
-	currentLoc := ""
-	for _, e := range entries {
-		// Scene header on location change
-		if e.Location != currentLoc && e.Location != "" {
-			currentLoc = e.Location
-			lines = append(lines, "")
-			lines = append(lines,
-				lipgloss.NewStyle().Foreground(theme.Primary).Bold(true).
-					Render(fmt.Sprintf("\u2501\u2501 %s \u2501\u2501", currentLoc)))
+	var left, right [][]string // blocks, newest first
+	ln, rn := 0, 0
+	step, where := -1, ""
+	heading := func() []string {
+		t := fmt.Sprintf("Step %d", step)
+		if where != "" {
+			t += " · " + live.Words(where)
 		}
-
-		nameStyle := lipgloss.NewStyle().Foreground(theme.Accent).Bold(true)
-
-		if e.IsMovement {
-			lines = append(lines,
-				theme.MutedText.Render(fmt.Sprintf("  [%s %s]", e.AgentName, e.Action)))
+		return []string{theme.Subtitle.Render(components.Cut(t, lw))}
+	}
+	for i := end - 1; i >= st.First() && (ln < rows || rn < rows); i-- {
+		e, _ := st.At(i)
+		if !m.shows(e) {
 			continue
 		}
-
-		// Stage direction (action)
-		if e.Action != "" {
-			lines = append(lines,
-				theme.MutedText.Render(fmt.Sprintf("  (%s %s)", e.AgentName, e.Action)))
+		if step >= 0 && (e.Step != step || e.Location != where) {
+			left = append(left, heading())
+			ln++
 		}
+		step, where = e.Step, e.Location
 
-		// Dialogue (speech)
-		if e.Speech != "" {
-			speech := e.Speech
-			if len(speech) > width*3 {
-				speech = speech[:width*3] + "..."
+		var b []string
+		who := theme.AgentName.Render(e.Name)
+		if e.Kind == live.KindTurn {
+			b = append(b, who+theme.MutedText.Render("  "+e.Emotion))
+			if e.Speech != "" {
+				b = append(b, components.Indented(components.Styled(components.WrapMax("“"+e.Speech+"”", lw-2, 10), lipgloss.NewStyle().Foreground(theme.Text)), "  ")...)
 			}
-			lines = append(lines,
-				fmt.Sprintf("  %s: %s",
-					nameStyle.Render(e.AgentName),
-					lipgloss.NewStyle().Foreground(theme.Text).Render(speech)))
+			if e.Action != "" {
+				b = append(b, components.Indented(components.Styled(components.WrapMax("("+e.Action+")", lw-2, 4), theme.TokenText), "  ")...)
+			}
+		} else {
+			b = components.Styled(components.WrapMax(e.Name+" "+e.Text, lw, 6), theme.TokenText)
 		}
+		left = append(left, b)
+		ln += len(b)
 
-		// Emotion tag
-		if e.Emotion != "" {
-			lines = append(lines,
-				theme.MutedText.Render(fmt.Sprintf("    [feeling: %s]", e.Emotion)))
+		if e.Thought != "" {
+			t := append([]string{who + theme.MutedText.Render(fmt.Sprintf("  step %d", e.Step))},
+				components.Indented(components.Styled(components.WrapMax(e.Thought, rw-2, 10), lipgloss.NewStyle().Foreground(theme.Secondary).Italic(true)), "  ")...)
+			right = append(right, t)
+			rn += len(t)
 		}
 	}
-
-	// Apply scroll and height limit
-	allLines := strings.Split(strings.Join(lines, "\n"), "\n")
-	return applyScroll(allLines, m.scrollPos, height)
+	if step >= 0 {
+		left = append(left, heading())
+	}
+	if stage = tail(left, rows); len(stage) == 0 {
+		stage = []string{theme.MutedText.Render("Nobody has said or done anything yet.")}
+	}
+	if thoughts = tail(right, rows); len(thoughts) == 0 {
+		thoughts = components.Styled(components.Wrap("No thoughts recorded yet. They arrive with each finished turn.", rw), theme.MutedText)
+	}
+	return stage, thoughts
 }
 
-// renderBackstage renders the private right column.
-func (m TheaterModel) renderBackstage(entries []TheaterEntry, width, height int) string {
+// tail puts blocks collected newest first back in order and keeps the last rows.
+func tail(blocks [][]string, rows int) []string {
+	var out []string
+	for i := len(blocks) - 1; i >= 0; i-- {
+		out = append(out, blocks[i]...)
+	}
+	if len(out) > rows {
+		out = out[len(out)-rows:]
+	}
+	return out
+}
+
+// notes lists what the engine observed rather than what anyone said.
+func (m TheaterModel) notes(width int) string {
+	st := m.s.state
 	var lines []string
-	lines = append(lines, lipgloss.NewStyle().Foreground(theme.Primary).Bold(true).Render("BACKSTAGE"))
-	lines = append(lines, "")
-
-	hasThoughts := false
-	for _, e := range entries {
-		if e.Thought == "" {
-			continue
+	for i := len(st.Contagions) - 1; i >= 0 && len(lines) < notesHeight-2; i-- {
+		c := st.Contagions[i]
+		verb := "unsettled"
+		if c.Calmed {
+			verb = "calmed"
 		}
-		hasThoughts = true
-
-		nameStyle := lipgloss.NewStyle().Foreground(theme.Primary).Bold(true)
-		thought := e.Thought
-		if len(thought) > width*4 {
-			thought = thought[:width*4] + "..."
-		}
-
-		lines = append(lines,
-			fmt.Sprintf("  %s %s",
-				nameStyle.Render(e.AgentName+":"),
-				theme.MutedText.Render("(thinking)")))
-		lines = append(lines,
-			"    "+lipgloss.NewStyle().Foreground(theme.Subtext).Italic(true).
-				Render(thought))
-		lines = append(lines, "")
+		lines = append(lines, components.Sides(theme.MutedText.Render(fmt.Sprintf("step %-3d ", c.Step))+
+			theme.TokenText.Render(fmt.Sprintf("%s %s %s", c.From, verb, c.To)),
+			theme.TokenText.Render(fmt.Sprintf("stress %d -> %d", c.Before, c.After)), width-4))
 	}
-
-	if !hasThoughts {
-		lines = append(lines, theme.MutedText.Render("No inner monologue yet..."))
-		lines = append(lines, "")
-		lines = append(lines, theme.MutedText.Render("Thoughts appear when agents"))
-		lines = append(lines, theme.MutedText.Render("use the cinematic reasoning path."))
+	if len(lines) == 0 {
+		lines = []string{theme.MutedText.Render("Stress passing from one person to another is noted here.")}
 	}
-
-	allLines := strings.Split(strings.Join(lines, "\n"), "\n")
-	return applyScroll(allLines, m.scrollPos, height)
+	return components.Box(theme.Subtitle.Render("Director's notes"), panels.Hazard(st, 10), lines, width, notesHeight, theme.Dim)
 }
 
-// renderDirectorNotes renders the bottom strip with system observations.
-func (m TheaterModel) renderDirectorNotes(width, height int) string {
-	style := lipgloss.NewStyle().
-		Width(width).
-		Height(height).
-		Background(theme.Surface).
-		Foreground(theme.Muted).
-		Padding(0, 1)
-
-	if len(m.directorNotes) == 0 {
-		return style.Render(theme.MutedText.Render("Director's Notes: watching..."))
+func (m TheaterModel) hints() []key.Binding {
+	hold := kb("Space", "hold", "space")
+	if m.held {
+		hold = kb("Space", "follow", "space")
 	}
-
-	// Show last few notes that fit
-	var notes []string
-	start := len(m.directorNotes) - height
-	if start < 0 {
-		start = 0
-	}
-	for _, n := range m.directorNotes[start:] {
-		icon := "\u00b7" // ·
-		switch n.Type {
-		case "governance":
-			icon = "\u2696" // ⚖
-		case "contagion":
-			icon = "\u26a1" // ⚡
-		case "scene":
-			icon = "\u2606" // ☆
-		}
-		notes = append(notes, fmt.Sprintf("%s [%d] %s", icon, n.Step, n.Content))
-	}
-
-	return style.Render(strings.Join(notes, "\n"))
-}
-
-// applyScroll trims lines to fit height with scroll offset.
-func applyScroll(lines []string, scrollPos, height int) string {
-	if len(lines) <= height {
-		return strings.Join(lines, "\n")
-	}
-
-	// Auto-scroll to bottom unless manually scrolled
-	start := len(lines) - height
-	if scrollPos > 0 && scrollPos < start {
-		start = scrollPos
-	}
-	if start < 0 {
-		start = 0
-	}
-	end := start + height
-	if end > len(lines) {
-		end = len(lines)
-	}
-
-	return strings.Join(lines[start:end], "\n")
+	return append([]key.Binding{hold}, footerBindingsForScreen(ScreenTheater)[1:]...)
 }

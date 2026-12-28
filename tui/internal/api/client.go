@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
+	"syscall"
 	"time"
 )
 
@@ -20,12 +23,15 @@ type Client struct {
 // NewClient creates an API client for the given base URL.
 func NewClient(baseURL string) *Client {
 	return &Client{
-		baseURL: baseURL,
+		baseURL: strings.TrimRight(baseURL, "/"),
 		httpClient: &http.Client{
 			Timeout: 30 * time.Second,
 		},
 	}
 }
+
+// BaseURL is the address this client talks to.
+func (c *Client) BaseURL() string { return c.baseURL }
 
 // HealthURL returns the backend health endpoint for diagnostics and UI hints.
 func (c *Client) HealthURL() string {
@@ -40,7 +46,7 @@ func (c *Client) HealthURL() string {
 // ListScenarios returns all available scenarios.
 func (c *Client) ListScenarios() ([]ScenarioResponse, error) {
 	var result []ScenarioResponse
-	if err := c.get("/api/scenarios", &result); err != nil {
+	if err := c.get("/api/scenarios/", &result); err != nil {
 		return nil, err
 	}
 	return result, nil
@@ -55,32 +61,20 @@ func (c *Client) GetScenario(id string) (*ScenarioResponse, error) {
 	return &result, nil
 }
 
-// ListScenarioFiles returns scenario files from the filesystem.
-func (c *Client) ListScenarioFiles() ([]ScenarioFileResponse, error) {
-	var result []ScenarioFileResponse
-	if err := c.get("/api/scenarios/files", &result); err != nil {
-		return nil, err
-	}
-	return result, nil
-}
-
 // --- Runs ---
 
 // CreateRun starts a new simulation run.
 func (c *Client) CreateRun(req RunCreate) (*RunResponse, error) {
 	var result RunResponse
-	if err := c.post("/api/runs", req, &result); err != nil {
+	if err := c.post("/api/runs/", req, &result); err != nil {
 		return nil, err
 	}
 	return &result, nil
 }
 
-// ListRuns returns runs, optionally filtered by scenario ID.
-func (c *Client) ListRuns(scenarioID string, limit int) ([]RunResponse, error) {
-	path := fmt.Sprintf("/api/runs?limit=%d", limit)
-	if scenarioID != "" {
-		path += "&scenario_id=" + scenarioID
-	}
+// ListRuns returns the most recent runs, newest first.
+func (c *Client) ListRuns(limit int) ([]RunResponse, error) {
+	path := fmt.Sprintf("/api/runs/?limit=%d", limit)
 	var result []RunResponse
 	if err := c.get(path, &result); err != nil {
 		return nil, err
@@ -112,39 +106,41 @@ func (c *Client) GetRunAgents(id string) ([]AgentStatus, error) {
 	return result, nil
 }
 
-// GetRunMessages returns messages for a given run.
-func (c *Client) GetRunMessages(id string, limit int) ([]MessageResponse, error) {
-	path := fmt.Sprintf("/api/runs/%s/messages?limit=%d", id, limit)
-	var result []MessageResponse
-	if err := c.get(path, &result); err != nil {
-		return nil, err
+// messagePage is how many messages are fetched per request.
+const messagePage = 1000
+
+// GetRunMessages returns every message of a run, oldest first.
+func (c *Client) GetRunMessages(id string) ([]MessageResponse, error) {
+	var all []MessageResponse
+	for {
+		var page []MessageResponse
+		if err := c.get(fmt.Sprintf("/api/runs/%s/messages?skip=%d&limit=%d", id, len(all), messagePage), &page); err != nil {
+			return nil, err
+		}
+		all = append(all, page...)
+		if len(page) < messagePage {
+			return all, nil
+		}
 	}
-	return result, nil
 }
 
-// GetRunSteps returns steps for a given run with pagination.
-func (c *Client) GetRunSteps(runID string, skip, limit int) ([]StepResponse, error) {
-	var steps []StepResponse
-	err := c.get(fmt.Sprintf("/api/runs/%s/steps?skip=%d&limit=%d", runID, skip, limit), &steps)
-	return steps, err
-}
+// stepPage is how many steps are fetched per request. Each step carries a full
+// world snapshot, so one request for a long run would be tens of megabytes.
+const stepPage = 100
 
-// DeleteRun deletes a run by ID.
-func (c *Client) DeleteRun(id string) error {
-	req, err := http.NewRequest(http.MethodDelete, c.baseURL+"/api/runs/"+id, nil)
-	if err != nil {
-		return fmt.Errorf("creating request: %w", err)
+// GetRunSteps returns every recorded step of a run, oldest first.
+func (c *Client) GetRunSteps(runID string) ([]StepResponse, error) {
+	var all []StepResponse
+	for {
+		var page []StepResponse
+		if err := c.get(fmt.Sprintf("/api/runs/%s/steps?skip=%d&limit=%d", runID, len(all), stepPage), &page); err != nil {
+			return nil, err
+		}
+		all = append(all, page...)
+		if len(page) < stepPage {
+			return all, nil
+		}
 	}
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return fmt.Errorf("delete request: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 400 {
-		body, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("HTTP %d: %s", resp.StatusCode, string(body))
-	}
-	return nil
 }
 
 // --- Datalake ---
@@ -156,18 +152,12 @@ func (c *Client) DatalakeStats() (map[string]interface{}, error) {
 	return stats, err
 }
 
-// DatalakeRuns returns runs from the datalake, optionally filtered by scenario name.
-func (c *Client) DatalakeRuns(scenarioName string, limit int) ([]map[string]interface{}, error) {
-	path := fmt.Sprintf("/api/datalake/runs?limit=%d", limit)
-	if scenarioName != "" {
-		path += "&scenario_name=" + url.QueryEscape(scenarioName)
-	}
-	var runs []map[string]interface{}
-	err := c.get(path, &runs)
-	return runs, err
-}
+// ErrNotBackend means something answered at the address, but it is not an
+// EmotionSim backend. Port 8000 is a popular choice for other services.
+var ErrNotBackend = errors.New("another service is listening there, not an EmotionSim backend")
 
-// Ping checks if the backend is reachable with a short timeout.
+// Ping checks that an EmotionSim backend answers, with a short timeout. It
+// returns ErrNotBackend when the address belongs to some other service.
 func (c *Client) Ping() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -183,9 +173,16 @@ func (c *Client) Ping() error {
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode >= 400 {
-		body, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("health check HTTP %d: %s", resp.StatusCode, string(body))
+	var health struct {
+		Status string  `json:"status"`
+		App    *string `json:"app"`
+	}
+	err = json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&health)
+	if resp.StatusCode >= 500 {
+		return fmt.Errorf("the service at %s answered HTTP %d", c.baseURL, resp.StatusCode)
+	}
+	if resp.StatusCode >= 400 || err != nil || health.App == nil || health.Status == "" {
+		return ErrNotBackend
 	}
 	return nil
 }
@@ -195,13 +192,12 @@ func (c *Client) Ping() error {
 func (c *Client) get(path string, result interface{}) error {
 	resp, err := c.httpClient.Get(c.baseURL + path)
 	if err != nil {
-		return fmt.Errorf("GET %s: %w", path, err)
+		return c.unreachable(err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode >= 400 {
-		body, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("HTTP %d: %s", resp.StatusCode, string(body))
+		return httpError(resp)
 	}
 
 	if result != nil {
@@ -224,13 +220,12 @@ func (c *Client) post(path string, body interface{}, result interface{}) error {
 
 	resp, err := c.httpClient.Post(c.baseURL+path, "application/json", reqBody)
 	if err != nil {
-		return fmt.Errorf("POST %s: %w", path, err)
+		return c.unreachable(err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode >= 400 {
-		respBody, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("HTTP %d: %s", resp.StatusCode, string(respBody))
+		return httpError(resp)
 	}
 
 	if result != nil {
@@ -239,4 +234,38 @@ func (c *Client) post(path string, body interface{}, result interface{}) error {
 		}
 	}
 	return nil
+}
+
+// unreachable says in one short line why a request got no answer. The standard
+// error repeats the full URL twice and does not fit a status line.
+func (c *Client) unreachable(err error) error {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		if ue.Timeout() {
+			return fmt.Errorf("%s took too long to answer", c.baseURL)
+		}
+		err = ue.Err
+	}
+	var sys syscall.Errno
+	if errors.As(err, &sys) {
+		err = sys
+	}
+	return fmt.Errorf("no answer from %s: %w", c.baseURL, err)
+}
+
+// httpError turns an error response into one line. FastAPI wraps the reason in
+// {"detail": ...}, which is what a person wants to read.
+func httpError(resp *http.Response) error {
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
+	var wrapped struct {
+		Detail interface{} `json:"detail"`
+	}
+	msg := strings.TrimSpace(string(body))
+	if json.Unmarshal(body, &wrapped) == nil && wrapped.Detail != nil {
+		msg = fmt.Sprint(wrapped.Detail)
+	}
+	if r := []rune(msg); len(r) > 200 {
+		msg = string(r[:200]) + "…"
+	}
+	return fmt.Errorf("%s (HTTP %d)", msg, resp.StatusCode)
 }

@@ -1,327 +1,97 @@
 "use client";
 
-import React, { useState } from "react";
+import { useState } from "react";
+import {
+  deadlinePatience, maxPlanSteps, personalityLines, planLines, replanThreshold,
+  respondProbability, stressLine, thinkLines, urgencyModifier, type Traits,
+} from "../../lib/engine.ts";
+import { PEOPLE } from "../../lib/riverside.ts";
+import { Check, PersonSelect, Slider, Widget } from "./parts";
 
-interface TraitConfig {
-  key: string;
-  label: string;
-  shortLabel: string;
-  defaultValue: number;
-}
-
-interface Preset {
-  label: string;
-  values: Record<string, number>;
-}
-
-const TRAITS: TraitConfig[] = [
-  { key: "O", label: "Openness", shortLabel: "O", defaultValue: 7 },
-  { key: "C", label: "Conscientiousness", shortLabel: "C", defaultValue: 5 },
-  { key: "E", label: "Extraversion", shortLabel: "E", defaultValue: 6 },
-  { key: "A", label: "Agreeableness", shortLabel: "A", defaultValue: 8 },
-  { key: "N", label: "Neuroticism", shortLabel: "N", defaultValue: 3 },
+const SLIDERS: [keyof Traits, string][] = [
+  ["extraversion", "Extraversion"],
+  ["neuroticism", "Neuroticism"],
+  ["conscientiousness", "Conscientiousness"],
+  ["agreeableness", "Agreeableness"],
+  ["openness", "Openness"],
+  ["leadership", "Leadership"],
+  ["risk_tolerance", "Risk tolerance"],
+  ["empathy_level", "Empathy"],
+  ["stress_level", "Stress right now"],
 ];
 
-const PRESETS: Preset[] = [
-  {
-    label: "ER Doctor",
-    values: { O: 6, C: 9, E: 7, A: 8, N: 2 },
-  },
-  {
-    label: "Scared Child",
-    values: { O: 8, C: 2, E: 4, A: 6, N: 9 },
-  },
-  {
-    label: "Retired Firefighter",
-    values: { O: 5, C: 8, E: 6, A: 7, N: 3 },
-  },
-];
-
-function computeProbabilities(traits: Record<string, number>) {
-  return [
-    {
-      label: "Speak",
-      formula: "max(0.1, E / 10)",
-      value: Math.max(0.1, traits.E / 10),
-    },
-    {
-      label: "Help",
-      formula: "max(0.1, A / 10)",
-      value: Math.max(0.1, traits.A / 10),
-    },
-    {
-      label: "Move / Explore",
-      formula: "max(0.1, O / 10)",
-      value: Math.max(0.1, traits.O / 10),
-    },
-    {
-      label: "Gather / Plan",
-      formula: "max(0.1, C / 10)",
-      value: Math.max(0.1, traits.C / 10),
-    },
-    {
-      label: "Wait / Observe",
-      formula: "max(0.1, (10 \u2212 E) / 10)",
-      value: Math.max(0.1, (10 - traits.E) / 10),
-    },
-  ];
-}
-
-function generatePersonaPreview(traits: Record<string, number>): string {
-  const high = (key: string) => traits[key] >= 7;
-  const low = (key: string) => traits[key] <= 3;
-
-  if (high("E") && high("A"))
-    return "Outgoing team leader who rallies the group";
-  if (high("N") && low("A"))
-    return "Anxious loner who avoids cooperation";
-  if (high("O") && high("C"))
-    return "Methodical explorer who plans careful routes";
-  if (high("N") && high("E"))
-    return "Energetic but nervous agent, oscillates between action and panic";
-  if (high("C") && low("O"))
-    return "Rigid planner who sticks to familiar strategies";
-  if (high("O") && high("E"))
-    return "Adventurous socialite who explores boldly with others";
-  if (high("A") && low("N"))
-    return "Calm peacemaker who stabilizes the group";
-  if (high("N") && low("E"))
-    return "Withdrawn worrier who freezes under pressure";
-  if (high("C") && high("A"))
-    return "Reliable helper who follows through on promises";
-  if (low("C") && low("A"))
-    return "Chaotic free agent who ignores the group";
-  if (high("O") && low("N"))
-    return "Confident explorer unafraid of the unknown";
-  if (high("E") && low("C"))
-    return "Talkative but disorganized, often starts things without finishing";
-
-  return "Balanced agent with no dominant behavioral tendency";
-}
+const URGENCY: Record<number, string> = {
+  [-2]: "Two levels calmer than the model says",
+  [-1]: "One level calmer than the model says",
+  0: "Whatever the model says",
+  1: "One level more urgent than the model says",
+  2: "Two levels more urgent than the model says",
+};
 
 export default function BigFiveWidget() {
-  const defaults: Record<string, number> = {};
-  for (const t of TRAITS) {
-    defaults[t.key] = t.defaultValue;
-  }
+  const [base, setBase] = useState(PEOPLE[7]);
+  const [traits, setTraits] = useState<Traits>(PEOPLE[7]);
+  const [happened, setHappened] = useState(true);
+  const [others, setOthers] = useState(2);
 
-  const [traits, setTraits] = useState<Record<string, number>>(defaults);
-  const [activePreset, setActivePreset] = useState<string | null>(null);
-
-  const updateTrait = (key: string, value: number) => {
-    setTraits((prev) => ({ ...prev, [key]: value }));
-    setActivePreset(null);
-  };
-
-  const applyPreset = (preset: Preset) => {
-    setTraits({ ...preset.values });
-    setActivePreset(preset.label);
-  };
-
-  const probabilities = computeProbabilities(traits);
-  const personaText = generatePersonaPreview(traits);
+  const chance = Math.round(respondProbability(traits, happened, others) * 100);
+  const gaveUp = replanThreshold(traits);
+  const facts: [string, string][] = [
+    ["Reads the danger as", URGENCY[urgencyModifier(traits)]],
+    ["Longest plan", maxPlanSteps(traits) === 1 ? "1 step" : `${maxPlanSteps(traits)} steps`],
+    ["Drops a plan after", `${deadlinePatience(traits)} simulation steps`],
+    ["Gives up if stuck for", gaveUp === 1 ? "1 turn" : `${gaveUp} turns`],
+  ];
 
   return (
-    <div className="widget-container" suppressHydrationWarning>
-      <div className="widget-label">Interactive &middot; Big Five Personality</div>
-
-      {/* Preset Buttons */}
-      <div style={{ display: "flex", gap: "8px", marginBottom: "16px", flexWrap: "wrap" }}>
-        {PRESETS.map((preset) => (
-          <button
-            key={preset.label}
-            className={`btn-mono${activePreset === preset.label ? " active" : ""}`}
-            onClick={() => applyPreset(preset)}
-          >
-            {preset.label}
+    <Widget
+      tryThis="This is Victor, who starts on the bridge. Take his neuroticism from 8 down to 3: he acts less often, but he holds on to a plan three times as long before giving up."
+      sources={["emotionsim/agents/human.py", "emotionsim/agents/personality_mechanics.py"]}
+      note="In grounded mode there is no chance involved: whoever gets a turn acts."
+    >
+      <div className="grid gap-8 md:grid-cols-[320px_minmax(0,1fr)] md:gap-12">
+        <div className="grid gap-3 content-start">
+          <PersonSelect value={base.n} onChange={(p) => { setBase(p); setTraits(p); }} />
+          {/* On a phone the result sits below nine sliders, so keep it in sight. */}
+          <p className="sticky top-12 z-10 flex justify-between py-3 bg-surface border-b border-border md:hidden" aria-hidden="true">
+            Chance of acting <span className="text-accent tabular-nums">{chance}%</span>
+          </p>
+          {SLIDERS.map(([key, label]) => (
+            <Slider key={key} label={label} value={traits[key]} onChange={(v) => setTraits({ ...traits, [key]: v })} />
+          ))}
+          <button type="button" className="btn justify-self-start" onClick={() => setTraits(base)}>
+            Back to {base.short}
           </button>
-        ))}
-      </div>
+        </div>
 
-      {/* Main Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {/* LEFT SIDE: Trait Sliders */}
-        <div>
-          <h3
-            style={{
-              fontSize: "12px",
-              fontWeight: 500,
-              color: "var(--text-muted)",
-              marginBottom: "16px",
-            }}
-          >
-            Trait Sliders
-          </h3>
-          <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-            {TRAITS.map((trait) => (
-              <div key={trait.key}>
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    marginBottom: "4px",
-                  }}
-                >
-                  <label
-                    style={{
-                      fontSize: "13px",
-                      color: "var(--text-secondary)",
-                      fontWeight: 500,
-                    }}
-                  >
-                    <span
-                      style={{
-                        display: "inline-block",
-                        width: "20px",
-                        color: "var(--accent)",
-                        fontWeight: 700,
-                      }}
-                    >
-                      {trait.shortLabel}
-                    </span>
-                    {trait.label}
-                  </label>
-                  <span
-                    style={{
-                      fontSize: "14px",
-                      fontWeight: 700,
-                      color: "var(--text-primary)",
-                      fontVariantNumeric: "tabular-nums",
-                      minWidth: "20px",
-                      textAlign: "right",
-                    }}
-                    suppressHydrationWarning
-                  >
-                    {traits[trait.key]}
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={1}
-                  max={10}
-                  value={traits[trait.key]}
-                  onChange={(e) => updateTrait(trait.key, Number(e.target.value))}
-                  style={{
-                    width: "100%",
-                    accentColor: "var(--accent)",
-                  }}
-                />
+        <div className="min-w-0">
+          <p className="text-sm text-secondary">Chance of acting when their turn comes</p>
+          <p className="font-display text-5xl tabular-nums my-2" aria-live="polite">{chance}%</p>
+          <div className="h-2 rounded bg-[var(--surface-alt)]">
+            <div className="h-2 rounded bg-accent" style={{ width: `${chance}%` }} />
+          </div>
+          <div className="grid sm:grid-cols-2 gap-x-8 gap-y-2 mt-4 items-center">
+            <Check label="Something happened this step" checked={happened} onChange={setHappened} />
+            <Slider label="Other people here" min={0} max={5} value={others} onChange={setOthers} />
+          </div>
+
+          <dl className="mt-6 border-t border-border">
+            {facts.map(([term, value]) => (
+              <div key={term} className="grid grid-cols-[136px_minmax(0,1fr)] gap-4 py-2 border-b border-border text-sm">
+                <dt className="text-muted">{term}</dt>
+                <dd>{value}</dd>
               </div>
             ))}
-          </div>
-        </div>
+          </dl>
 
-        {/* RIGHT SIDE: Behavior Probabilities */}
-        <div>
-          <h3
-            style={{
-              fontSize: "12px",
-              fontWeight: 500,
-              color: "var(--text-muted)",
-              marginBottom: "16px",
-            }}
-          >
-            Behavior Probabilities
-          </h3>
-          <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-            {probabilities.map((prob) => {
-              const pct = Math.round(prob.value * 100);
-              return (
-                <div key={prob.label}>
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "baseline",
-                      marginBottom: "4px",
-                    }}
-                  >
-                    <span style={{ fontSize: "13px", color: "var(--text-secondary)" }}>
-                      {prob.label}
-                    </span>
-                    <span
-                      style={{
-                        fontSize: "13px",
-                        fontWeight: 700,
-                        color: "var(--text-primary)",
-                        fontVariantNumeric: "tabular-nums",
-                      }}
-                      suppressHydrationWarning
-                    >
-                      {pct}%
-                    </span>
-                  </div>
-                  <div
-                    style={{
-                      width: "100%",
-                      height: "8px",
-                      borderRadius: "4px",
-                      background: "rgba(255,255,255,0.08)",
-                      overflow: "hidden",
-                    }}
-                  >
-                    <div
-                      style={{
-                        width: `${pct}%`,
-                        height: "100%",
-                        borderRadius: "4px",
-                        background: "var(--accent)",
-                        transition: "width var(--dur) var(--ease)",
-                      }}
-                      suppressHydrationWarning
-                    />
-                  </div>
-                  <div
-                    style={{
-                      fontSize: "11px",
-                      color: "var(--text-secondary)",
-                      marginTop: "2px",
-                      opacity: 0.6,
-                      fontFamily: "var(--font-mono)",
-                    }}
-                  >
-                    {prob.formula}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Persona Preview */}
-          <div
-            style={{
-              marginTop: "20px",
-              padding: "12px 14px",
-              borderRadius: "8px",
-              background: "var(--inset)",
-              border: "1px solid rgba(255,255,255,0.08)",
-            }}
-          >
-            <div
-              style={{
-                fontSize: "12px",
-                fontWeight: 500,
-                color: "var(--text-muted)",
-                marginBottom: "6px",
-              }}
-            >
-              Persona Preview
-            </div>
-            <p
-              style={{
-                fontSize: "13px",
-                color: "var(--text-secondary)",
-                lineHeight: 1.5,
-                margin: 0,
-              }}
-              suppressHydrationWarning
-            >
-              {personaText}
-            </p>
-          </div>
+          <h3 className="mt-6">What the model is told about them</h3>
+          <ul className="grid gap-1 text-sm leading-6 text-secondary">
+            {[...personalityLines(traits), stressLine(traits.stress_level), ...thinkLines(traits), ...planLines(traits)].map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
         </div>
       </div>
-    </div>
+    </Widget>
   );
 }

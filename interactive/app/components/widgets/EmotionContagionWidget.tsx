@@ -1,257 +1,153 @@
 "use client";
 
-import React, { useState, useRef, useCallback } from "react";
+import { useState } from "react";
+import { contagionDelta, contagionPull, contagionStep, DEFAULT_TRUST } from "../../lib/engine.ts";
+import { PEOPLE } from "../../lib/riverside.ts";
+import { LineChart, Slider, StressKey, Widget, stressColor } from "./parts";
 
-interface Agent {
-  name: string;
-  stress: number;
+interface Room {
+  /** Indexes into PEOPLE. */
+  ids: number[];
+  /** Stress of each of them after every step so far. */
+  history: number[][];
+  watched: number;
 }
 
-const AGENT_NAMES = [
-  "Dr. Chen", "Marcus", "Sofia", "Amir",
-  "Yuki", "Leo", "Priya", "Noah",
-  "Elena", "Kai", "Ruby", "Omar",
+const ROOMS: [string, Room][] = [
+  ["One calm person", { ids: [7, 0], history: [[10, 2]], watched: 7 }],
+  ["Two calm people", { ids: [7, 0, 5], history: [[10, 2, 2]], watched: 7 }],
+  ["A louder panic", { ids: [3, 0, 5, 1], history: [[10, 2, 2, 2]], watched: 0 }],
 ];
-
-const INITIAL_STRESS = 2;
-const SPREAD_RATE = 0.3;
-const MAX_DELTA = 2;
-const CALM_FACTOR = 0.5;
-const AUTO_INTERVAL_MS = 800;
-
-function stressColor(stress: number): string {
-  if (stress <= 2) return "var(--pos)";
-  if (stress <= 5) return "color-mix(in srgb, var(--warn) 55%, var(--text-secondary))";
-  if (stress <= 8) return "var(--warn)";
-  return "var(--neg)";
-}
-
-function createInitialAgents(): Agent[] {
-  return AGENT_NAMES.map((name) => ({ name, stress: INITIAL_STRESS }));
-}
+const signed = (value: number, digits = 2) => `${value > 0 ? "+" : value < 0 ? "−" : ""}${Math.abs(value).toFixed(digits)}`;
 
 export default function EmotionContagionWidget() {
-  const [agents, setAgents] = useState<Agent[]>(createInitialAgents);
-  const [step, setStep] = useState(0);
-  const [isAutoRunning, setIsAutoRunning] = useState(false);
-  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const [room, setRoom] = useState(ROOMS[0][1]);
+  const [trust, setTrust] = useState(DEFAULT_TRUST);
+  const { ids, history, watched } = room;
+  const people = ids.map((id) => PEOPLE[id]);
+  const now = history[history.length - 1];
+  const next = contagionStep(people, now, trust);
+  const settled = next.every((stress, i) => stress === now[i]);
 
-  const propagateStep = useCallback((currentAgents: Agent[]): Agent[] => {
-    const totalAgents = currentAgents.length;
-    return currentAgents.map((agent) => {
-      const othersStressSum = currentAgents.reduce(
-        (sum, other) => (other.name === agent.name ? sum : sum + other.stress),
-        0
-      );
-      const avgNeighborStress = othersStressSum / (totalAgents - 1);
-      const stressInfluence = avgNeighborStress * SPREAD_RATE;
-      const delta = Math.min(
-        stressInfluence - agent.stress * CALM_FACTOR * 0.1,
-        MAX_DELTA
-      );
-      const newStress = Math.max(0, Math.min(10, agent.stress + delta));
-      return { ...agent, stress: Math.round(newStress * 100) / 100 };
-    });
-  }, []);
+  const run = (steps: number) => {
+    const grown = [...history];
+    for (let i = 0; i < steps; i++) grown.push(contagionStep(people, grown[grown.length - 1], trust));
+    setRoom({ ...room, history: grown.slice(-13) });
+  };
+  const toggle = (id: number) => {
+    const at = ids.indexOf(id);
+    if (at >= 0 && ids.length <= 2) return;
+    const kept = at >= 0 ? ids.filter((other) => other !== id) : [...ids, id];
+    const stress = kept.map((other) => (ids.includes(other) ? now[ids.indexOf(other)] : PEOPLE[other].stress_level));
+    setRoom({ ids: kept, history: [stress], watched: kept.includes(watched) ? watched : kept[0] });
+  };
 
-  const handlePropagate = useCallback(() => {
-    setAgents((prev) => propagateStep(prev));
-    setStep((prev) => prev + 1);
-  }, [propagateStep]);
-
-  const handleAutoToggle = useCallback(() => {
-    if (isAutoRunning) {
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
-        intervalRef.current = null;
-      }
-      setIsAutoRunning(false);
-    } else {
-      setIsAutoRunning(true);
-      intervalRef.current = setInterval(() => {
-        setAgents((prev) => propagateStep(prev));
-        setStep((prev) => prev + 1);
-      }, AUTO_INTERVAL_MS);
-    }
-  }, [isAutoRunning, propagateStep]);
-
-  const handleReset = useCallback(() => {
-    if (intervalRef.current) {
-      clearInterval(intervalRef.current);
-      intervalRef.current = null;
-    }
-    setIsAutoRunning(false);
-    setAgents(createInitialAgents());
-    setStep(0);
-  }, []);
-
-  const handleAgentClick = useCallback((index: number) => {
-    setAgents((prev) =>
-      prev.map((agent, i) =>
-        i === index ? { ...agent, stress: 10 } : agent
-      )
-    );
-  }, []);
-
-  const avgStress =
-    agents.reduce((sum, a) => sum + a.stress, 0) / agents.length;
+  const target = ids.indexOf(watched);
+  const pulls = people
+    .map((from, i) => ({ from, stress: now[i], pull: i === target ? 0 : contagionPull(from, now[i], people[target], now[target], trust) }))
+    .filter((_, i) => i !== target);
+  const total = pulls.reduce((sum, p) => sum + p.pull, 0);
 
   return (
-    <div className="widget-container" suppressHydrationWarning>
-      <div className="widget-label">Interactive &middot; Emotion Contagion</div>
-
-      {/* Controls */}
-      <div style={{ display: "flex", gap: "8px", marginBottom: "20px", flexWrap: "wrap" }}>
-        <button className="btn-mono" onClick={handlePropagate}>
-          Propagate
-        </button>
-        <button
-          className={`btn-mono${isAutoRunning ? " active" : ""}`}
-          onClick={handleAutoToggle}
-        >
-          {isAutoRunning ? "Stop Auto" : "Auto Propagate"}
-        </button>
-        <button className="btn-mono" onClick={handleReset}>
-          Reset
-        </button>
-      </div>
-
-      {/* Agent Grid */}
-      <div className="grid grid-cols-4 sm:grid-cols-6 gap-5 max-w-[600px] mx-auto mb-6">
-        {agents.map((agent, i) => {
-          const color = stressColor(agent.stress);
-          const isHighStress = agent.stress >= 7;
-          return (
-            <div
-              key={agent.name}
-              onClick={() => handleAgentClick(i)}
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                cursor: "pointer",
-              }}
-            >
-              <div
-                style={{
-                  width: "64px",
-                  height: "64px",
-                  borderRadius: "50%",
-                  background: `color-mix(in srgb, ${color} 13%, transparent)`,
-                  border: `2px solid ${color}`,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  fontSize: "16px",
-                  fontWeight: 700,
-                  color: color,
-                  transition:
-                    "border-color var(--dur) var(--ease), background-color var(--dur) var(--ease), color var(--dur) var(--ease)",
-                  fontVariantNumeric: "tabular-nums",
-                }}
-                suppressHydrationWarning
-              >
-                {agent.stress.toFixed(1)}
-              </div>
-              <span
-                style={{
-                  marginTop: "6px",
-                  fontSize: "11px",
-                  color: "var(--text-secondary)",
-                  textAlign: "center",
-                  lineHeight: 1.2,
-                  whiteSpace: "nowrap",
-                }}
-              >
-                {agent.name}
-              </span>
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Stats */}
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "center",
-          gap: "24px",
-          marginBottom: "16px",
-          fontSize: "13px",
-          color: "var(--text-secondary)",
-        }}
-      >
-        <span>
-          Step:{" "}
-          <span
-            style={{ color: "var(--text-primary)", fontWeight: 500, fontVariantNumeric: "tabular-nums" }}
-            suppressHydrationWarning
-          >
-            {step}
-          </span>
-        </span>
-        <span>
-          Avg Stress:{" "}
-          <span
-            style={{
-              color: stressColor(avgStress),
-              fontWeight: 700,
-              fontVariantNumeric: "tabular-nums",
-            }}
-            suppressHydrationWarning
-          >
-            {avgStress.toFixed(2)}
-          </span>
-        </span>
-      </div>
-
-      {/* Legend */}
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "center",
-          gap: "16px",
-          flexWrap: "wrap",
-          fontSize: "11px",
-          color: "var(--text-secondary)",
-        }}
-      >
-        {[
-          { color: "var(--pos)", label: "0-2 Calm" },
-          { color: "color-mix(in srgb, var(--warn) 55%, var(--text-secondary))", label: "3-5 Tense" },
-          { color: "var(--warn)", label: "6-8 Stressed" },
-          { color: "var(--neg)", label: "9-10 Panic" },
-        ].map((item) => (
-          <div
-            key={item.label}
-            style={{ display: "flex", alignItems: "center", gap: "4px" }}
-          >
-            <div
-              style={{
-                width: "8px",
-                height: "8px",
-                borderRadius: "50%",
-                background: item.color,
-              }}
-            />
-            <span>{item.label}</span>
-          </div>
+    <Widget
+      tryThis="Victor is at 10 and calm Sarah is next to him. Run a step: nothing moves. Now press “Two calm people” and run it again. Or go back to one and find the trust at which she is enough."
+      sources={["emotionsim/simulation/emotion_contagion.py"]}
+      note="Everyone starts at trust 5. By default it stays there; in grounded mode each act of help adds 1. In a run the model also sets a person's stress whenever they act."
+    >
+      <div className="flex flex-wrap gap-2 mb-6">
+        {ROOMS.map(([label, preset]) => (
+          <button key={label} type="button" className="btn" aria-pressed={ids.join() === preset.ids.join()} onClick={() => setRoom(preset)}>
+            {label}
+          </button>
         ))}
       </div>
 
-      {/* Tip */}
-      <p
-        style={{
-          textAlign: "center",
-          fontSize: "11px",
-          color: "var(--text-muted)",
-          marginTop: "12px",
-          marginBottom: 0,
-        }}
-      >
-        Click any agent to trigger panic (stress 10), then propagate to watch contagion spread.
-      </p>
+      <div className="grid gap-8 md:grid-cols-[320px_minmax(0,1fr)] md:gap-12">
+        <div>
+          <h3>Who is in the room</h3>
+          <div className="flex flex-wrap gap-2 mb-6">
+            {PEOPLE.map((p, id) => (
+              <button key={p.n} type="button" className="btn" aria-pressed={ids.includes(id)} onClick={() => toggle(id)}>{p.short}</button>
+            ))}
+          </div>
+          <div className="grid gap-3">
+            {people.map((p, i) => (
+              <Slider
+                key={p.n}
+                label={<><span className="inline-block w-2 h-2 rounded-full mr-2" style={{ background: stressColor(now[i]) }} />{p.short}, stress</>}
+                value={now[i]}
+                onChange={(value) => setRoom({ ...room, history: [now.map((s, j) => (j === i ? value : s))] })}
+              />
+            ))}
+            <div className="mt-3 pt-3 border-t border-border">
+              <Slider label="Trust between them" value={trust} onChange={setTrust} />
+            </div>
+          </div>
+        </div>
 
-    </div>
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" className="btn btn-primary" onClick={() => run(1)}>Run one step</button>
+            <button type="button" className="btn" onClick={() => run(10)}>Run ten</button>
+            <p className="text-sm text-secondary ml-1" aria-live="polite">
+              {settled ? "Settled: another step changes nothing" : "Still moving"}
+            </p>
+          </div>
+          <Trace history={history} names={people.map((p) => p.short)} watched={target} />
+          <StressKey />
+
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-8 mb-3">
+            <label htmlFor="watched" className="text-[15px] font-medium">Why does this person change?</label>
+            <select id="watched" className="field !w-auto" value={watched} onChange={(e) => setRoom({ ...room, watched: Number(e.target.value) })}>
+              {ids.map((id) => <option key={id} value={id}>{PEOPLE[id].short}</option>)}
+            </select>
+          </div>
+          <table className="rows">
+            <thead>
+              <tr><th scope="col">Pulled by</th><th scope="col">At stress</th><th scope="col" className="!text-right !pr-0">Pull</th></tr>
+            </thead>
+            <tbody>
+              {pulls.map(({ from, stress, pull }) => (
+                <tr key={from.n}>
+                  <td>{from.short}</td>
+                  <td>{stress}</td>
+                  <td className="text-right !pr-0">{pull === 0 ? "too close to matter" : signed(pull)}</td>
+                </tr>
+              ))}
+              <tr>
+                <td className="!text-foreground" colSpan={2}>Together, rounded, at most 2 either way</td>
+                <td className="text-right !pr-0 !text-foreground whitespace-nowrap">
+                  {signed(total)} gives {signed(contagionDelta(total), 0)}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </Widget>
+  );
+}
+
+function Trace({ history, names, watched }: { history: number[][]; names: string[]; watched: number }) {
+  const x = (step: number) => (step / 12) * 60;
+  const y = (stress: number) => ((10 - stress) / 9) * 100;
+  const last = history[history.length - 1];
+  const ends = [...new Set(last)].map((stress) => ({ stress, who: names.filter((_, i) => last[i] === stress) }));
+
+  return (
+    <LineChart
+      label={`Stress now: ${names.map((name, i) => `${name} ${last[i]}`).join(", ")}`}
+      ticks={[10, 7, 4, 1].map((level) => ({ y: y(level), text: String(level) }))}
+      lines={names.map((_, i) => ({
+        points: history.map((stress, step) => [x(step), y(stress[i])]),
+        tone: i === watched ? "strong" : "quiet",
+      }))}
+      marks={ends.map(({ stress, who }) => ({
+        x: x(history.length - 1),
+        y: y(stress),
+        text: who.length > 2 ? `${who[0]} and ${who.length - 1} more` : who.join(", "),
+        strong: last[watched] === stress,
+      }))}
+    />
   );
 }

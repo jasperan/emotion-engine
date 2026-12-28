@@ -1,610 +1,264 @@
-"use client";
-
+import DistrictMap from "./components/DistrictMap";
+import ReplaySection, { hasReplay } from "./components/ReplaySection";
 import {
   BigFiveWidget,
   CognitiveEngineWidget,
   EmotionContagionWidget,
-  TrustNetworkWidget,
   OpinionDynamicsWidget,
-  SceneDirectorWidget,
-  NegotiationWidget,
-  MessageBusWidget,
-  SimTickWidget,
+  ReplyWidget,
+  RumorWidget,
   ScalingWidget,
+  SceneDirectorWidget,
 } from "./components/widgets";
+import { StressKey } from "./components/widgets/parts";
+import { CAST } from "./lib/riverside.ts";
 
-const sections = [
-  { id: "personality", title: "Personality" },
-  { id: "cognitive", title: "Cognitive" },
-  { id: "emotion", title: "Contagion" },
-  { id: "trust", title: "Trust" },
-  { id: "opinion", title: "Opinion" },
-  { id: "scenes", title: "Scenes" },
-  { id: "negotiation", title: "Negotiation" },
-  { id: "messages", title: "Messages" },
-  { id: "tick", title: "Tick loop" },
-  { id: "scaling", title: "Scaling" },
+const GITHUB = "https://github.com/jasperan/emotion-engine";
+
+const NAV = [
+  ...(hasReplay ? [["replay", "Replay"]] : []),
+  ["personality", "Traits"],
+  ["scenes", "Turns"],
+  ["cognitive", "Plans"],
+  ["messages", "Replies"],
+  ["emotion", "Panic"],
+  ["opinion", "Opinions"],
+  ["rumor", "Rumors"],
+  ["scaling", "Crowds"],
+  ["tick", "One step"],
 ];
 
-const contents = [
-  { id: "personality", tick: "t·01", title: "Big Five personality traits", desc: "Trait-driven behavior" },
-  { id: "cognitive", tick: "t·02", title: "The cognitive engine", desc: "Think, plan, act, reflect" },
-  { id: "emotion", tick: "t·03", title: "Emotion contagion", desc: "Spread rate 0.3" },
-  { id: "trust", tick: "t·04", title: "Trust network", desc: "Vouch and betray dynamics" },
-  { id: "opinion", tick: "t·05", title: "Opinion dynamics", desc: "Influence, trust, and bias" },
-  { id: "scenes", tick: "t·06", title: "Scene director", desc: "Location-based parallelism" },
-  { id: "negotiation", tick: "t·07", title: "Negotiation", desc: "Proposal state machine" },
-  { id: "messages", tick: "t·08", title: "Message bus", desc: "Three routing modes" },
-  { id: "tick", tick: "t·09", title: "The tick loop", desc: "Four-phase simulation step" },
-  { id: "scaling", tick: "t·10", title: "Scaling", desc: "Full and lightweight" },
+const STEPS: [string, string][] = [
+  ["The flood acts", "A model plays the environment: it sets the hazard level, names what happens and tells everyone. People in flooded places lose up to 0.3 health."],
+  ["People act, place by place", "Up to three turns at each location, one after another, so the second speaker has heard the first."],
+  ["Stress spreads", "Between people at the same location, by the arithmetic above."],
+  ["Opinions shift", "Every message is scanned for topic words and nudges the people who heard it."],
+  ["The step is saved", "Locations, health, stress, speech and private thoughts go to the database, which is what a replay reads."],
 ];
 
-/* A run in progress: the one place on this page that shows the product
-   itself, with plausible values from the harbor-flood scenario. */
-const agents = [
-  { name: "Dr. Chen", stress: 2.0, tone: "pos" },
-  { name: "Marcus", stress: 6.4, tone: "warn" },
-  { name: "Sofia", stress: 3.1, tone: "pos" },
-  { name: "Amir", stress: 8.2, tone: "neg" },
-] as const;
-
-const events = [
-  { tick: "t·012", who: "Marcus → Sofia", what: "east stair gone", tone: "plain" },
-  { tick: "t·013", who: "Sofia → Marcus", what: "vouch · 5→7", tone: "pos" },
-  { tick: "t·014", who: "Amir", what: "panics · stress 8.2", tone: "neg" },
-] as const;
+const OPT_IN: [string, string][] = [
+  ["GROUNDED_AGENTS_ENABLED", "People know only what they could see or hear, take turns by who has waited longest, and can help each other. The flood can also strike someone directly"],
+  ["RUMOR_DISTORTION_ENABLED", "Retold messages arrive garbled"],
+  ["DYNAMIC_SPAWNING_ENABLED", "Evacuees arrive during the run and exhausted people leave"],
+  ["THEORY_OF_MIND_ENABLED", "People keep beliefs about what the others want"],
+  ["EMOTION_DIMENSIONS_ENABLED", "Mood gets two numbers, pleasant or not and tense or calm"],
+];
 
 export default function Home() {
   return (
-    <div className="min-h-screen">
+    <>
       <a href="#main-content" className="skip-link">Skip to main content</a>
 
-      {/* ---- Nav ---- */}
-      <nav
-        className="sticky top-0 z-50 bg-background border-b border-border"
-        aria-label="Section navigation"
-      >
-        <div className="page-shell py-2.5 flex items-center gap-1 overflow-x-auto scrollbar-hide">
-          <a href="#top" className="font-display text-[15px] font-medium text-foreground mr-4 whitespace-nowrap">
-            Emotion Engine
-          </a>
-          {sections.map((s) => (
-            <a key={s.id} href={`#${s.id}`} className="nav-link">
-              {s.title}
-            </a>
+      <nav className="sticky top-0 z-50 bg-background border-b border-border" aria-label="Sections">
+        <div className="page-shell site-nav flex items-center gap-1 h-12">
+          <a href="#top" className="font-display font-medium mr-4">Emotion Engine</a>
+          {NAV.map(([id, label]) => (
+            <a key={id} href={`#${id}`} className="nav-link">{label}</a>
           ))}
         </div>
       </nav>
 
-      {/* ---- Hero ---- */}
-      <header id="top" className="page-shell pt-16 pb-12 md:pt-24 md:pb-16">
-        <div className="grid gap-12 lg:grid-cols-[minmax(0,1fr)_440px] lg:gap-16 lg:items-center">
-          <div>
-            <p className="font-mono text-xs text-muted-foreground mb-5">
-              Interactive explorer
-            </p>
-            <h1
-              className="font-display text-[40px] md:text-[56px] font-medium leading-[1.05] tracking-[-0.02em] mb-6"
-              style={{ textWrap: "balance" as never }}
-            >
-              Inside the Emotion Engine
-            </h1>
-            <p
-              className="text-[17px] text-muted-foreground leading-relaxed max-w-[54ch]"
-              style={{ textWrap: "pretty" as never }}
-            >
-              Ten mechanisms of a multi-agent simulator, each one you can drive by hand:
-              how personality traits set behavior, how a cognitive pipeline decides,
-              how stress and trust and opinion move between agents.
-            </p>
-            <div className="flex flex-wrap items-center gap-4 mt-8">
-              <a
-                href="#personality"
-                className="inline-flex items-center h-11 px-5 rounded-lg bg-[#249eb3] hover:bg-[#40bace] text-white text-[14px] font-medium transition-colors duration-150"
-              >
-                Start with personality
-              </a>
-              <a
-                href="https://github.com/jasperan/emotion-engine"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-[14px] text-muted-foreground hover:text-foreground transition-colors duration-150"
-              >
-                Source on GitHub
-              </a>
-            </div>
-          </div>
-
-          {/* ---- The run ---- */}
-          <div className="instrument" aria-label="A simulation run in progress">
-            <div className="instrument-head">
-              <span>harbor-flood · run 04</span>
-              <span className="text-foreground">t·014</span>
-            </div>
-
-            <div className="px-4 py-3 grid grid-cols-2 gap-x-4 gap-y-3 border-b border-border">
-              {agents.map((a) => (
-                <div key={a.name}>
-                  <div className="flex items-baseline justify-between font-mono text-xs">
-                    <span className="text-muted-foreground">{a.name}</span>
-                    <span
-                      className="tabular-nums"
-                      style={{ color: `var(--${a.tone})` }}
-                    >
-                      {a.stress.toFixed(1)}
-                    </span>
-                  </div>
-                  <div className="mt-2 h-[2px] rounded-full bg-white/10">
-                    <div
-                      className="h-[2px] rounded-full"
-                      style={{ width: `${a.stress * 10}%`, background: `var(--${a.tone})` }}
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            <div className="py-1">
-              {events.map((e) => (
-                <div key={e.tick} className="instrument-row">
-                  <span className="tick">{e.tick}</span>
-                  <span className="text-foreground/80 shrink-0">{e.who}</span>
-                  <span
-                    className="truncate"
-                    style={{ color: e.tone === "plain" ? "var(--text-muted)" : `var(--${e.tone})` }}
-                  >
-                    {e.what}
-                  </span>
-                </div>
-              ))}
-            </div>
-
-            <div className="instrument-head border-t border-b-0">
-              <span>4 full · 12 lightweight</span>
-              <span>stress avg 4.9</span>
-            </div>
+      <header id="top" className="page-shell py-12 lg:py-20 grid gap-12 lg:grid-cols-[minmax(0,1fr)_520px] lg:gap-16 lg:items-center">
+        <div>
+          <h1 className="font-display text-[40px] md:text-[56px] font-medium leading-[1.05] tracking-[-0.02em] mb-6 text-balance">
+            Ten people, one flood, and the rules between them
+          </h1>
+          <p className="text-[17px] text-secondary leading-relaxed max-w-[52ch]">
+            Emotion Engine puts a group of people in a disaster and lets a language model decide what each of
+            them says and does. The rest is ordinary arithmetic: who gets a turn, how far panic spreads, when a
+            plan is dropped. Work it by hand here, with the engine&apos;s own formulas and its own cast.
+          </p>
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-4 mt-8">
+            <a href={hasReplay ? "#replay" : "#personality"} className="button-main">
+              {hasReplay ? "Watch a recorded run" : "Start with Victor, number 8"}
+            </a>
+            <a href={GITHUB} className="text-link">Source on GitHub</a>
           </div>
         </div>
+
+        <figure>
+          <DistrictMap people={CAST} />
+          <figcaption className="mt-6">
+            <ol className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm mb-4">
+              {CAST.map((p) => (
+                <li key={p.n} className="flex gap-2">
+                  <span className="text-muted tabular-nums w-5 text-right">{p.n}</span>
+                  <span>{p.short}</span>
+                  <span className="ml-auto text-muted tabular-nums">{p.stress_level}</span>
+                </li>
+              ))}
+            </ol>
+            <StressKey />
+            <p className="hint mt-3">
+              The Rising Flood scenario before its first step: eight written people, two numbered copies, and
+              their starting stress
+            </p>
+          </figcaption>
+        </figure>
       </header>
 
-      {/* ---- Contents ---- */}
-      <div className="page-shell pb-16">
-        <div className="border-t border-border pt-5">
-          <h2 className="font-mono text-xs text-muted-foreground mb-4">Sections</h2>
-          <div className="grid gap-x-12 sm:grid-cols-2">
-            {contents.map((ch) => (
-              <a
-                key={ch.id}
-                href={`#${ch.id}`}
-                className="group grid grid-cols-[44px_minmax(0,1fr)_168px] items-baseline gap-3 py-3 border-b border-border"
-              >
-                <span className="tick">{ch.tick}</span>
-                <span className="text-sm font-medium text-foreground/90 group-hover:text-foreground truncate">
-                  {ch.title}
-                </span>
-                <span className="text-xs text-muted-foreground hidden sm:block">
-                  {ch.desc}
-                </span>
-              </a>
-            ))}
-          </div>
-        </div>
-      </div>
+      <main id="main-content" className="page-shell pb-24" tabIndex={-1}>
+        <ReplaySection />
 
-      <main id="main-content" className="page-shell prose-dark pb-8" tabIndex={-1}>
-        {/* ================================================================
-            01: BIG FIVE PERSONALITY TRAITS
-            ================================================================ */}
-        <section id="personality" className="mb-20 scroll-mt-16">
-          <div className="section-head">
-            <span className="tick">t·01</span>
-            <div>
-              <h2>Big Five personality traits</h2>
-              <p className="section-sub">The mechanical foundation of agent decision-making</p>
-            </div>
-          </div>
-
+        <section id="personality" className={hasReplay ? "section" : "section !mt-0"}>
+          <h2>A trait is a number, then a sentence</h2>
           <p>
-            Every agent in the Emotion Engine has a <strong>persona</strong>{" "}defined by the Big Five
-            personality model &mdash; the same framework used in psychology research. These five
-            traits aren&apos;t just flavor text: they <strong>mechanically drive</strong> what agents
-            do each simulation step.
+            Everyone has five personality traits and a few habits, scored 1 to 10. Some scores feed formulas:
+            how likely a person is to act, how long a plan can be, how soon they give up. Others only pick
+            sentences for the model to read. For people played by the model, openness and agreeableness never
+            touch a formula at all.
           </p>
-          <p>
-            <strong>Openness</strong> makes agents explore. <strong>Conscientiousness</strong> makes
-            them plan. <strong>Extraversion</strong> makes them speak up. <strong>Agreeableness</strong>{" "}
-            makes them help others. <strong>Neuroticism</strong> makes them freeze under pressure.
-            Drag the sliders below to see how trait values translate into behavior probabilities.
-          </p>
-
           <BigFiveWidget />
-
-          <p>
-            Notice how an agent with high extraversion and agreeableness becomes a natural leader
-            &mdash; they speak often and help readily. A high-neuroticism, low-agreeableness agent
-            becomes an anxious loner. For lightweight agents, these trait-derived weights directly
-            determine action selection via weighted random sampling. For full LLM agents, traits
-            shape the <code>should_respond()</code> probability (whether to act at all), while the
-            cognitive engine decides what to do.
-          </p>
         </section>
 
-        {/* ================================================================
-            02: COGNITIVE ENGINE
-            ================================================================ */}
-        <section id="cognitive" className="mb-20 scroll-mt-16">
-          <div className="section-head">
-            <span className="tick">t·02</span>
-            <div>
-              <h2>The cognitive engine</h2>
-              <p className="section-sub">Think, plan, act, reflect</p>
-            </div>
-          </div>
-
+        <section id="scenes" className="section">
+          <h2>Three turns to a place</h2>
           <p>
-            Each agent runs a four-stage cognitive pipeline every simulation step. First, they{" "}
-            <strong>think</strong> &mdash; assessing the situation and determining urgency. Then
-            they <strong>plan</strong> &mdash; generating an action plan with steps, deadlines, and
-            contingencies. Then they <strong>act</strong> &mdash; executing their chosen action and
-            emitting messages. Finally, they <strong>reflect</strong> &mdash; storing the experience
-            in episodic memory and updating relationships.
+            Each step, people at the same location share a scene. The most extraverted person goes first, the
+            rest follow in cast order, and after three turns the scene is over. Then each of those three still
+            has to beat the odds from the last section before the model is asked anything.
           </p>
-          <p>
-            This pipeline runs for every LLM-driven agent on every tick. Smart replanning kicks in
-            when a plan goes stale &mdash; if the deadline passes, progress stagnates, or the
-            situation changes dramatically, the agent replans from scratch.
-          </p>
-
-          <CognitiveEngineWidget />
-
-          <p>
-            The cognitive engine is what separates the Emotion Engine from simple chatbot
-            simulations. Agents don&apos;t just react &mdash; they form intentions, track progress,
-            and learn from outcomes. The <strong>reflect</strong> stage is crucial: it creates{" "}
-            <strong>episodic memories</strong> with emotional valence, so agents can recall past
-            experiences when making future decisions.
-          </p>
-        </section>
-
-        {/* ================================================================
-            03: EMOTION CONTAGION
-            ================================================================ */}
-        <section id="emotion" className="mb-20 scroll-mt-16">
-          <div className="section-head">
-            <span className="tick">t·03</span>
-            <div>
-              <h2>Emotion contagion</h2>
-              <p className="section-sub">How panic spreads through a group</p>
-            </div>
-          </div>
-
-          <p>
-            In real disasters, emotions are contagious. One person panicking can trigger a cascade
-            that spreads through an entire group. The Emotion Engine models this with an emotion
-            contagion system where stress propagates between co-located agents.
-          </p>
-          <p>
-            The spread rate is <strong>0.3</strong>, meaning each step, an agent absorbs 30% of the
-            average stress around them. A calm factor of <strong>0.5</strong>{" "}provides natural
-            damping &mdash; agents gradually calm down if the source of stress is removed. The
-            maximum stress delta per step is <strong>+2</strong>, preventing instant full-group panic.
-          </p>
-
-          <EmotionContagionWidget />
-
-          <p>
-            Click any agent to trigger panic, then watch it ripple outward. Notice how the calm
-            factor creates a natural equilibrium &mdash; the group doesn&apos;t spiral to maximum
-            stress indefinitely. In practice, this means a calm leader (low neuroticism, high
-            conscientiousness) can stabilize a panicking group just by being present.
-          </p>
-        </section>
-
-        {/* ================================================================
-            04: TRUST NETWORK
-            ================================================================ */}
-        <section id="trust" className="mb-20 scroll-mt-16">
-          <div className="section-head">
-            <span className="tick">t·04</span>
-            <div>
-              <h2>Trust network</h2>
-              <p className="section-sub">Bilateral vouch and betray signals</p>
-            </div>
-          </div>
-
-          <p>
-            Agents don&apos;t just interact &mdash; they build relationships. The trust network
-            tracks a 1&ndash;10 trust score between every pair of agents. Trust increases when
-            agents cooperate (vouch) and decreases when they compete or betray.
-          </p>
-          <p>
-            Trust levels directly affect behavior: agents are more likely to share resources with
-            high-trust partners, follow suggestions from trusted leaders, and avoid agents they
-            distrust. Select two agents below and use vouch/betray to reshape the network.
-          </p>
-
-          <TrustNetworkWidget />
-
-          <p>
-            Watch how trust shapes the network topology. High-trust clusters form natural{" "}
-            <strong>coalitions</strong> &mdash; groups of agents who cooperate preferentially. The
-            coalition detector identifies these sub-groups automatically, tracking their stability
-            over the simulation. Trust also feeds into the opinion dynamics system, where
-            high-trust agents have more influence over each other&apos;s beliefs.
-          </p>
-        </section>
-
-        {/* ================================================================
-            05: OPINION DYNAMICS
-            ================================================================ */}
-        <section id="opinion" className="mb-20 scroll-mt-16">
-          <div className="section-head">
-            <span className="tick">t·05</span>
-            <div>
-              <h2>Opinion dynamics</h2>
-              <p className="section-sub">How beliefs shift through social influence</p>
-            </div>
-          </div>
-
-          <p>
-            Agents hold opinions on key topics &mdash; like whether to evacuate, where to go, or who
-            to trust as leader. These opinions are numbers from &minus;1.0 (strongly against) to
-            +1.0 (strongly for), and they shift when agents interact.
-          </p>
-          <p>
-            The shift formula depends on four factors: the influencer&apos;s{" "}
-            <strong>influence level</strong>, the <strong>trust</strong>{" "}between agents, the
-            target&apos;s <strong>opinion bias</strong> (resistance to change), and the{" "}
-            <strong>distance</strong> between their current positions. Highly resistant agents
-            barely budge. Easily swayed agents converge quickly.
-          </p>
-
-          <OpinionDynamicsWidget />
-
-          <p>
-            The sentiment tracker monitors these opinion trajectories and detects{" "}
-            <strong>tipping points</strong> &mdash; moments when the group suddenly converges or
-            diverges on a topic. In practice, this determines when the group reaches consensus on
-            evacuation plans, or when a faction splits off with a competing strategy.
-          </p>
-        </section>
-
-        {/* ================================================================
-            06: SCENE DIRECTOR
-            ================================================================ */}
-        <section id="scenes" className="mb-20 scroll-mt-16">
-          <div className="section-head">
-            <span className="tick">t·06</span>
-            <div>
-              <h2>Scene director</h2>
-              <p className="section-sub">Location-based parallel processing</p>
-            </div>
-          </div>
-
-          <p>
-            With 10+ agents, processing everyone sequentially is slow. The scene director groups
-            agents by location into independent &ldquo;scenes&rdquo; that can run in parallel. Agents
-            on the rooftop form one scene. Agents at the bridge form another. Since they can&apos;t
-            interact across locations, their scenes are independent.
-          </p>
-          <p>
-            With vLLM&apos;s continuous batching, all scenes process simultaneously &mdash; turning a
-            3-scene simulation from 9 seconds to 3 seconds per step. Move agents between locations
-            to see how scene groupings change.
-          </p>
-
           <SceneDirectorWidget />
-
-          <p>
-            This is a key architectural insight: <strong>spatial locality enables parallelism</strong>.
-            Agents who are physically apart can&apos;t influence each other within a single step, so
-            their processing is embarrassingly parallel. The scene director also limits each scene to
-            3 turns to prevent runaway dialogues.
+          <p className="!mt-6">
+            In a crowded place the default starves the same people every step. Grounded mode, an option you can
+            switch on, serves whoever has waited longest and skips the dice.
           </p>
         </section>
 
-        {/* ================================================================
-            07: NEGOTIATION THEATER
-            ================================================================ */}
-        <section id="negotiation" className="mb-20 scroll-mt-16">
-          <div className="section-head">
-            <span className="tick">t·07</span>
-            <div>
-              <h2>Negotiation</h2>
-              <p className="section-sub">Proposals, counter-proposals, and resolution</p>
-            </div>
-          </div>
-
+        <section id="cognitive" className="section">
+          <h2>Thinking is expensive, so plans are kept</h2>
           <p>
-            Agents don&apos;t just talk &mdash; they negotiate. The negotiation manager implements a
-            proposal state machine where agents can create proposals, accept them, reject them, or
-            counter with alternative terms.
+            Someone without a plan costs three model calls: think, plan, act. Someone with one only acts. After
+            each turn plain code checks for progress, and every fifth step one more call sums up the lessons.
           </p>
-          <p>
-            Each proposal has a default expiry of <strong>5 steps</strong>. If neither party responds
-            in time, the proposal lapses. Counter-proposals create chains of offers that build toward
-            agreement or impasse. Try creating proposals and resolving them below.
-          </p>
-
-          <NegotiationWidget />
-
-          <p>
-            In practice, negotiations emerge naturally from agent interactions. An agent with high
-            conscientiousness might propose structured resource sharing, while a high-agreeableness
-            agent is more likely to accept. The negotiation outcomes feed back into the trust network
-            &mdash; accepting a proposal increases mutual trust, while rejecting decreases it.
+          <CognitiveEngineWidget />
+          <p className="!mt-6">
+            By default, only changing place counts as progress. A doctor who stays to treat people looks stuck
+            and has to plan again. In grounded mode any physical act counts.
           </p>
         </section>
 
-        {/* ================================================================
-            08: MESSAGE BUS
-            ================================================================ */}
-        <section id="messages" className="mb-20 scroll-mt-16">
-          <div className="section-head">
-            <span className="tick">t·08</span>
-            <div>
-              <h2>Message bus</h2>
-              <p className="section-sub">Three routing modes for agent communication</p>
-            </div>
-          </div>
-
+        <section id="messages" className="section">
+          <h2>What the model may say, and what becomes of it</h2>
           <p>
-            All agent communication flows through a central message bus with three routing modes:{" "}
-            <strong>direct</strong> (one-to-one), <strong>broadcast</strong> (one-to-all), and{" "}
-            <strong>room-scoped</strong> (one-to-same-location). The bus tracks full message history
-            for persistence and replay.
+            A turn ends in a small piece of JSON with six fields: <code>action</code>, <code>speech</code>,{" "}
+            <code>thought</code>, <code>emotion</code>, <code>move_to</code> and <code>stress_level</code>.
+            Grounded mode adds a seventh, <code>helps</code>. Only speech, movement, stress and help can change
+            anything for the others.
           </p>
+          <ReplyWidget />
+        </section>
+
+        <section id="emotion" className="section">
+          <h2>Panic travels better than calm</h2>
           <p>
-            Room subscriptions update automatically as agents move between locations. When an agent
-            arrives at a new location, they join that room&apos;s channel and leave the old one.
-            Select a routing mode, pick a sender, and watch the message propagate.
+            After everyone has acted, stress leaks between people at the same location. Extraverts give off
+            more, neurotic people take in more, and calm works at half strength. A gap under 2 does nothing,
+            and pulls that add up to less than half a point are dropped.
           </p>
-
-          <MessageBusWidget />
-
-          <p>
-            The conversation manager builds on top of the message bus, enabling{" "}
-            <strong>multi-turn dialogues</strong>{" "}with explicit turn-taking. Conversations are capped
-            at 20 turns per step to prevent infinite loops. The bus also feeds the TUI
-            dashboard&apos;s live message feed, where observers can filter by location, type, or agent.
+          <EmotionContagionWidget />
+          <p className="!mt-6">
+            Stress then feeds back. It raises a person&apos;s odds of acting, changes what the model is told
+            about them, and changes how the others see them.
           </p>
         </section>
 
-        {/* ================================================================
-            09: SIMULATION TICK LOOP
-            ================================================================ */}
-        <section id="tick" className="mb-20 scroll-mt-16">
-          <div className="section-head">
-            <span className="tick">t·09</span>
-            <div>
-              <h2>The tick loop</h2>
-              <p className="section-sub">Environment, agents, reactions, persist</p>
-            </div>
-          </div>
-
+        <section id="opinion" className="section">
+          <h2>Opinions barely move, and only on certain words</h2>
           <p>
-            Every step of the simulation follows a strict four-phase tick loop. First, environment
-            agents update the world &mdash; raising water levels, collapsing structures, spawning
-            events. Then human agents process in parallel scenes. Then a reaction round lets agents
-            respond to what just happened. Finally, the full state snapshot is persisted.
+            The engine looks for topic words in what people say, counts words for and against, and shifts every
+            listener a little towards the speaker. It is a measurement: nobody&apos;s opinions are shown back to
+            the model.
           </p>
-          <p>
-            This discrete event simulation model is <strong>deterministic and seedable</strong>{" "}
-            &mdash; given the same random seed, the same scenario produces the same results. A safety
-            cap of <strong>1,000 steps</strong> prevents infinite loops, and consensus detection
-            auto-stops the simulation when agents converge on a resolution.
-          </p>
-
-          <SimTickWidget />
-
-          <p>
-            The tick loop is the heartbeat of every simulation. Each phase emits WebSocket events
-            that the TUI dashboard and web frontend consume in real time. The token budget tracker
-            monitors cumulative LLM usage &mdash; when it exceeds 50,000 characters, agents are forced
-            to conclude, preventing runaway costs.
-          </p>
+          <OpinionDynamicsWidget />
         </section>
 
-        {/* ================================================================
-            10: SCALING
-            ================================================================ */}
-        <section id="scaling" className="mb-20 scroll-mt-16">
-          <div className="section-head">
-            <span className="tick">t·10</span>
-            <div>
-              <h2>Scaling</h2>
-              <p className="section-sub">Full and lightweight agents in one run</p>
-            </div>
-          </div>
-
+        <section id="rumor" className="section">
+          <h2>How a warning becomes a rumor</h2>
           <p>
-            Running 100 agents through full LLM cognitive pipelines would cost thousands of tokens
-            per step and take minutes. Lightweight agents solve this with personality-driven
-            rule-based decisions that require zero LLM calls.
+            With <code>RUMOR_DISTORTION_ENABLED=true</code>, a message that is passed on loses accuracy with
+            every retelling. Words swap places, drop out or turn into their opposite. No dice: the same
+            sentence always breaks the same way.
           </p>
-          <p>
-            Action weights are computed directly from Big Five traits: high extraversion drives
-            speaking, high agreeableness drives helping, high openness drives exploration. The key
-            innovation is <strong>dynamic promotion</strong> &mdash; a lightweight agent gets
-            upgraded to full LLM when it&apos;s addressed directly, in an active scene with high
-            extraversion, or when it has high leadership with low stress.
-          </p>
+          <RumorWidget />
+        </section>
 
+        <section id="scaling" className="section">
+          <h2>A crowd without a model</h2>
+          <p>
+            Set <code>MAX_LLM_AGENTS_PER_STEP=4</code> and only the first four people to act each step reach the
+            model. Everyone after them follows this table instead: six things to do, weighted by personality.
+          </p>
           <ScalingWidget />
-
-          <p>
-            This hybrid approach means a 100-agent simulation might have 5&ndash;10 full agents at any
-            time, with the rest running as lightweight background characters. The promoted agents
-            provide rich dialogue and nuanced decisions where it matters, while the lightweight
-            agents maintain a living, breathing world around them &mdash; all without proportional
-            LLM costs.
-          </p>
         </section>
 
-        {/* ================================================================
-            CONCLUSION
-            ================================================================ */}
-        <section className="mb-20">
-          <div className="section-head">
-            <span className="tick">t·∞</span>
+        <section id="tick" className="section">
+          <h2>One step, in order</h2>
+          <p>
+            A run repeats these five things until it reaches its step limit. The built-in scenarios allow 100.
+          </p>
+          <ol className="mt-8 border-t border-border">
+            {STEPS.map(([title, text], i) => (
+              <li key={title} className="grid grid-cols-[24px_minmax(0,1fr)] md:grid-cols-[24px_256px_minmax(0,1fr)] gap-x-4 gap-y-1 py-4 border-b border-border">
+                <span className="text-muted tabular-nums">{i + 1}</span>
+                <h3 className="font-medium">{title}</h3>
+                <p className="col-start-2 md:col-start-3 text-secondary leading-7">{text}</p>
+              </li>
+            ))}
+          </ol>
+
+          <div className="grid gap-12 md:grid-cols-2 mt-12">
             <div>
-              <h2>The emergent whole</h2>
-              <p className="section-sub">What the ten mechanisms produce together</p>
+              <h3 className="font-medium text-lg mb-3">Off until you switch it on</h3>
+              <dl className="grid gap-4 text-secondary leading-7">
+                {OPT_IN.map(([setting, effect]) => (
+                  <div key={setting}>
+                    <dt><code>{setting}</code></dt>
+                    <dd>{effect}</dd>
+                  </div>
+                ))}
+              </dl>
             </div>
-          </div>
-          <p>
-            What makes the Emotion Engine unique is how these systems <strong>compose</strong>.
-            Personality traits drive the cognitive engine, which produces actions that trigger
-            emotion contagion, reshape the trust network, shift opinions, and generate negotiations
-            &mdash; all coordinated by the scene director, routed through the message bus, executed in
-            the tick loop, and scaled to hundreds of agents.
-          </p>
-          <p>
-            The result is emergent behavior that no single system could produce alone. Agents form
-            alliances, break promises, lead evacuations, panic and recover, negotiate resource
-            sharing, and reach consensus &mdash; all from the interaction of simple, well-defined
-            mechanisms. Run the same scenario with different random seeds and you get meaningfully
-            different outcomes, because small personality differences compound through these feedback
-            loops.
-          </p>
-          <p>
-            This is the core thesis: <strong>emotional intelligence in AI isn&apos;t programmed
-            &mdash; it emerges</strong> from the interaction of personality, memory, social dynamics,
-            and environmental pressure. The Emotion Engine is a laboratory for studying that
-            emergence.
-          </p>
-        </section>
-      </main>
-
-      {/* ---- Footer ---- */}
-      <footer className="border-t border-border py-12">
-        <div className="page-shell">
-          <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-lg bg-[var(--surface-alt)] border border-border flex items-center justify-center font-display font-medium text-[15px] text-[var(--accent)]">
-                E
+            <div className="grid gap-8 content-start text-secondary leading-7">
+              <div id="negotiation" className="scroll-mt-20">
+                <h3 id="trust" className="font-medium text-lg mb-3 text-foreground scroll-mt-20">Built, but silent in a normal run</h3>
+                <p>
+                  The code can handle proposals, votes, shared tasks and vouching for someone. The reply format has
+                  no field for any of them, so none of it happens. That is why the cooperation score stays at 0.5,
+                  and why trust stays at 5 unless grounded mode lets people help each other.
+                </p>
               </div>
               <div>
-                <span className="text-sm font-medium">Emotion Engine</span>
-                <p className="text-muted-foreground text-xs mt-0.5">
-                  Multi-agent simulation for emergent cooperative behavior
+                <h3 className="font-medium text-lg mb-3 text-foreground">Same seed, same run?</h3>
+                <p>
+                  A seed fixes the engine&apos;s own dice. It does not fix the model, so by default two runs with
+                  the same seed drift apart; only the offline stand-in, which plays back canned lines, repeats
+                  itself. Grounded mode also hands the seed to the model server.
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-6 text-xs text-muted-foreground">
-              <span>Next.js, React, TypeScript</span>
-              <a
-                href="https://github.com/jasperan/emotion-engine"
-                className="hover:text-foreground transition-colors duration-150"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                GitHub
-              </a>
-            </div>
           </div>
+        </section>
+
+        <section id="run" className="section">
+          <h2>Run the real thing</h2>
+          <p>
+            From a checkout of the repository. Without a model server or a database it falls back to canned lines
+            and a local SQLite file, so this works on any laptop with Python 3.11 or newer.
+          </p>
+          <pre className="field font-mono !text-sm leading-7 overflow-x-auto mt-6" tabIndex={0}>{`python3 -m venv .venv && source .venv/bin/activate
+pip install -e .
+emotionsim scenarios --create-builtin
+emotionsim run --scenario "Rising Flood" --max-steps 10 --seed 42`}</pre>
+        </section>
+      </main>
+
+      <footer className="border-t border-border py-8">
+        <div className="page-shell flex flex-wrap justify-between gap-4 text-sm text-muted">
+          <span>Emotion Engine, MIT License</span>
+          <a href={GITHUB} className="text-link">github.com/jasperan/emotion-engine</a>
         </div>
       </footer>
-    </div>
+    </>
   );
 }

@@ -36,7 +36,7 @@ Settings are read from the environment or from a `.env` file in the folder you r
 
 ## Muse-Glimmer
 
-[Muse-Glimmer 1.5 30B](https://huggingface.co/oracomputing/Muse-Glimmer-1.5-30B-Ora-1.9bpw-OR) is an optional local reasoning model, not a default. It needs its own server, ExLlamaV3 through TabbyAPI with about 8.7 GB of free GPU memory; it does not run in Ollama. With that server listening on port 8020, choose it through the vLLM backend, in `.env` or the environment:
+[Muse-Glimmer 1.5 30B](https://huggingface.co/oracomputing/Muse-Glimmer-1.5-30B-Ora-1.9bpw-OR) is an optional local reasoning model, not a default. It needs its own server, ExLlamaV3 through TabbyAPI with about 8.7 GB of free GPU memory; it does not run in Ollama. Add `--served-model-name muse-glimmer --port 8020 --disable-auth true --max-seq-len 32768` to the model page's TabbyAPI start command, and keep it on `127.0.0.1`, because it has no login. With that server listening on port 8020, choose it through the vLLM backend, in `.env` or the environment:
 
 ```bash
 LLM_BACKEND=vllm

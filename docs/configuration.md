@@ -34,6 +34,22 @@ Settings are read from the environment or from a `.env` file in the folder you r
 | `CORS_ORIGINS` | `localhost:3000,5173` | Allowed CORS origins |
 | `ALLOWED_HOSTS` | empty | Host names the server answers to, without ports. Empty means any; set it when other machines can reach the server |
 
+## Muse-Glimmer
+
+[Muse-Glimmer 1.5 30B](https://huggingface.co/oracomputing/Muse-Glimmer-1.5-30B-Ora-1.9bpw-OR) is an optional local reasoning model, not a default. It needs its own server, ExLlamaV3 through TabbyAPI with about 8.7 GB of free GPU memory; it does not run in Ollama. With that server listening on port 8020, choose it through the vLLM backend, in `.env` or the environment:
+
+```bash
+LLM_BACKEND=vllm
+VLLM_BASE_URL=http://127.0.0.1:8020
+VLLM_DEFAULT_MODEL=muse-glimmer
+OLLAMA_AUTO_FALLBACK=false   # a failed call is an error, not an answer from another model
+AGENT_TICK_TIMEOUT=600       # a person's turn can take several calls
+```
+
+When the model name contains `muse-glimmer`, requests ask for at least 4096 `max_tokens` (its thinking counts against them) with `reasoning_effort` `low`, send no temperature and wait up to 600 seconds. A reply with no answer is an error.
+
+The server ignores the seed, so two runs with the same seed can differ. The model is text only and has no embeddings. In the terminal interface, pass `--no-vllm` so that it does not start a vLLM server of its own.
+
 ## Opt-in behaviour
 
 Off by default, so that a seeded run on the offline stub stays byte for byte the same between versions.

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Muse-Glimmer 1.5 30B as an optional local model on the vLLM backend, with a preset in `env.example`. It needs its own server; the defaults are unchanged.
+
 ## 0.2.0 (2026-12-28)
 
 ### Added

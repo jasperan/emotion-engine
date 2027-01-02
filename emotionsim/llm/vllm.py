@@ -46,6 +46,8 @@ class VLLMClient(LLMClient):
     MAX_RETRIES = 3
     BASE_RETRY_DELAY = 2.0
     WALL_TIMEOUT = 180  # 3 minutes
+    MUSE_MIN_TOKENS = 4096
+    MUSE_TIMEOUT = 600
 
     def __init__(
         self,
@@ -58,9 +60,15 @@ class VLLMClient(LLMClient):
         self.default_model = default_model or settings.vllm_default_model
         self.api_key = api_key or "EMPTY"  # vLLM doesn't require a real key
 
+        # Muse-Glimmer is served by TabbyAPI and always thinks before it answers.
+        self.muse_glimmer = "muse-glimmer" in self.default_model.lower()
+        request_timeout = 120.0
+        if self.muse_glimmer:
+            request_timeout = self.WALL_TIMEOUT = self.MUSE_TIMEOUT
+
         self.http_client = httpx.AsyncClient(
             timeout=httpx.Timeout(
-                timeout=120.0,
+                timeout=request_timeout,
                 connect=10.0,
             ),
             headers={"Authorization": f"Bearer {self.api_key}"},
@@ -175,6 +183,12 @@ class VLLMClient(LLMClient):
         if "qwen3" in model.lower():
             payload["chat_template_kwargs"] = {"enable_thinking": False}
 
+        if self.muse_glimmer:
+            # Thinking counts against max_tokens, and the server has its own sampling defaults.
+            payload["max_tokens"] = max(max_tokens, self.MUSE_MIN_TOKENS)
+            payload["reasoning_effort"] = "low"
+            del payload["temperature"]
+
         url = f"{self.base_url}/v1/chat/completions"
 
         if stream_callback:
@@ -193,6 +207,8 @@ class VLLMClient(LLMClient):
         choice = data.get("choices", [{}])[0]
         content = choice.get("message", {}).get("content", "")
         usage = data.get("usage", {})
+        if self.muse_glimmer:
+            self._require_answer(content, choice.get("finish_reason"), payload["max_tokens"])
 
         return LLMResponse(
             content=content,
@@ -212,6 +228,7 @@ class VLLMClient(LLMClient):
     ) -> LLMResponse:
         """Streaming generation via SSE."""
         collected: list[str] = []
+        finish_reason: str | None = None
         usage: dict[str, int] = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
 
         async with self.http_client.stream("POST", url, json=payload) as resp:
@@ -227,7 +244,9 @@ class VLLMClient(LLMClient):
                     chunk = json.loads(data_str)
                 except json.JSONDecodeError:
                     continue
-                delta = chunk.get("choices", [{}])[0].get("delta", {})
+                choice = chunk.get("choices", [{}])[0]
+                finish_reason = choice.get("finish_reason") or finish_reason
+                delta = choice.get("delta", {})
                 content = delta.get("content", "")
                 if content:
                     collected.append(content)
@@ -241,11 +260,25 @@ class VLLMClient(LLMClient):
                         "total_tokens": u.get("total_tokens", 0),
                     }
 
+        if self.muse_glimmer:
+            self._require_answer("".join(collected), finish_reason, payload["max_tokens"])
+
         return LLMResponse(
             content="".join(collected),
             raw_response={},
             usage=usage,
         )
+
+    @staticmethod
+    def _require_answer(content: str | None, finish_reason: str | None, max_tokens: int) -> None:
+        """Muse-Glimmer answers HTTP 200 with no content when thinking uses up max_tokens."""
+        if content:
+            return
+        if finish_reason == "length":
+            raise RuntimeError(
+                f"Muse-Glimmer gave no answer: its thinking used all {max_tokens} max_tokens."
+            )
+        raise RuntimeError(f"Muse-Glimmer gave no answer (finish_reason={finish_reason}).")
 
     async def close(self) -> None:
         """Close the underlying HTTP client to release connections."""
